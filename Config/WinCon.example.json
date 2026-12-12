@@ -1,0 +1,23 @@
+{
+  "port": 18765,
+  "rebind_interval_seconds": 30,
+  "command_concurrency": 8,
+  "command_timeout_seconds": 30,
+  "job_max_runtime_seconds": 3600,
+  "job_retention_seconds": 600,
+  "job_count_limit": 100,
+  "command_response_bytes": 262144,
+  "job_output_bytes": 104857600,
+  "output_directory_bytes": 1073741824,
+  "output_retention_days": 7,
+  "request_retention_seconds": 600,
+  "request_count_limit": 200,
+  "file_transfer_concurrency": 4,
+  "file_transfer_bytes": 1073741824,
+  "file_transfer_idle_seconds": 60,
+  "excluded_paths": ["Src", "Bin", "Config"],
+  "ui_element_limit": 2000,
+  "ui_depth_limit": 32,
+  "ui_timeout_seconds": 10,
+  "shutdown_grace_seconds": 120
+}

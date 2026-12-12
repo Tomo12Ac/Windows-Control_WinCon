@@ -1,0 +1,8 @@
+/Bin/
+/Work/
+/Data/
+/Logs/
+/Config/WinCon.json
+**/bin/
+**/obj/
+/Private/

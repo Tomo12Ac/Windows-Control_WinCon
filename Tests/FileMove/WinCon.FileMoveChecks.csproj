@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Src/WinCon/ApiReply.cs" Link="WinCon/ApiReply.cs" />
+    <Compile Include="../../Src/WinCon/FileEndpoints.cs" Link="WinCon/FileEndpoints.cs" />
+    <Compile Include="../../Src/WinCon/FileOperationGate.cs" Link="WinCon/FileOperationGate.cs" />
+    <Compile Include="../../Src/WinCon/FilePath.cs" Link="WinCon/FilePath.cs" />
+    <Compile Include="../../Src/WinCon/FileTransfer.cs" Link="WinCon/FileTransfer.cs" />
+    <Compile Include="../../Src/WinCon/MutationHistory.cs" Link="WinCon/MutationHistory.cs" />
+    <Compile Include="../../Src/WinCon/WinConFileSystem.cs" Link="WinCon/WinConFileSystem.cs" />
+    <Compile Include="../../Src/WinCon/WinConSettings.cs" Link="WinCon/WinConSettings.cs" />
+  </ItemGroup>
+</Project>
