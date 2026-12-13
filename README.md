@@ -74,7 +74,7 @@ In addition to the built `Bin`, deploy the following files and folders:
 
 - `Config/WinCon.example.json`: Template for the configuration file
 - `Licenses`: License-related files
-- `Work`: Working folder (the base for relative paths in file operations; it is not an access-restricted area)
+- `Work`: Working folder (the base for relative paths in file operations; it does not define an access boundary)
 - `Data`: Data storage folder
 - `Logs`: Log storage folder
 
@@ -137,7 +137,7 @@ On failure, they return `ok: false` and `error`. `error` contains the following 
 
 Even on failure, additional information may be included in `data`.
 
-Some APIs retrieve or transfer data, such as file transfers and screen images.
+Some APIs retrieve or transfer data, including APIs for file transfers and screen images.
 
 ### File Operations
 
@@ -179,7 +179,7 @@ In isolated test environments where these modules are not registered, the corres
 ## Known Limitations
 
 - While the screen is locked, a UAC dialog is displayed, or the session is disconnected, screen capture, UI element retrieval, and input operations fail with a `locked` error. Command execution, file operations, and app launching continue to work.
-- Applications that require administrator privileges cannot be launched and return `not_supported`. The UAC dialog itself also cannot be operated.
+- Applications that require administrator privileges cannot be launched, and WinCon returns `not_supported`. The UAC dialog itself also cannot be operated.
 - Exclusive fullscreen applications and protected content may produce a black image in screen capture.
 - Connections are not possible while no one is signed in. Connections are also not possible during sleep (the connection recovers automatically after resuming).
 
@@ -205,9 +205,9 @@ Tests that involve screen operations actually send input to the desktop and use 
 
 ### Live Environment Verification
 
-`Test-SystemLive.ps1` uses the self-contained build deployed to `Work` and verifies through the Windows PC's own Tailscale IPv4 address.
+`Test-SystemLive.ps1` uses the self-contained build deployed to `Work` and verifies its operation through the Windows PC's own Tailscale IPv4 address.
 
-If a process of the same WinCon is already running, the test is aborted.
+If another instance of the same WinCon executable is already running, the test is aborted.
 
 `Test-MuseApi.ps1` is used while WinCon is running.
 
