@@ -1,223 +1,225 @@
 # WinCon V1
 
-WinCon（Windows Control）は、Tailscale 経由で Windows PC を遠隔操作するための HTTP API サーバーです。
+[日本語版 README](README.ja.md)
 
-個人向け AI エージェント「Muse」が Windows PC を操作できるようにすることを目的として開発されましたが、Muse 専用の仕様はなく、汎用の HTTP クライアントからも利用できます。コマンド実行、ファイル操作、画面取得、マウス・キーボード入力など、Windows PC のさまざまな操作を HTTP API を通じて行えます。
+WinCon (Windows Control) is an HTTP API server for remotely controlling a Windows PC over Tailscale.
+
+It was developed so that the personal AI agent "Muse" could operate a Windows PC, but it has no Muse-specific behavior and can also be used from any general-purpose HTTP client. Through the HTTP API, you can perform a wide range of operations on a Windows PC, including command execution, file operations, screen capture, and mouse and keyboard input.
 
 > [!CAUTION]
-> **WinCon には認証機能が一切ありません。**
+> **WinCon has no authentication whatsoever.**
 >
-> WinCon に接続できる端末上の利用者やプロセスは、WinCon を実行している Windows ユーザーの権限で任意のコマンドを実行できます。ファイルの閲覧・変更・削除や画面取得なども可能です。同じ PC 上の他のユーザーやプロセスからも、接続を許可した経路では同様に操作できます。
+> Any user or process on a device that can connect to WinCon can run arbitrary commands with the privileges of the Windows user running WinCon. They can also view, modify, and delete files, capture the screen, and more. Other users and processes on the same PC can likewise operate it through any route that is allowed to connect.
 >
-> **起動前に必ず Tailscale ACL で接続元を制限してください。**
+> **Before starting WinCon, be sure to restrict the allowed sources with Tailscale ACLs.**
 >
-> - Tailscale の既定 ACL は tailnet 内の全端末間の接続を許可します。未設定のままでは、tailnet 内のすべての端末から WinCon に接続できます。
-> - 信頼できる操作端末と対象の Windows PC 自身にのみ接続を許可してください。
-> - 許可していない端末から接続できないことを確認してください。
-> - インターネットには絶対に公開しないでください。Tailscale Funnel や端末共有で WinCon のポートを外部へ公開することも禁止です。
+> - Tailscale's default ACL allows connections between all devices in the tailnet. If left unconfigured, every device in the tailnet can connect to WinCon.
+> - Allow connections only from trusted controlling devices and the target Windows PC itself.
+> - Verify that devices you have not allowed cannot connect.
+> - Never expose WinCon to the internet. Exposing the WinCon port externally through Tailscale Funnel or device sharing is also prohibited.
 >
-> WinCon の安全性は、Tailscale ACL などによるネットワークのアクセス制限に依存します。利用は自己責任で行ってください。
+> WinCon's security depends on network access restrictions such as Tailscale ACLs. Use it at your own risk.
 
-WinCon は待ち受けを Tailscale IPv4 アドレスのみに限定し、接続元 IP の検査と Windows ファイアウォールの受信規則でも制限します。同じ LAN 内の端末からは接続できないことを実機で確認しています。ただし、これらは ACL による接続元制限の代わりにはなりません。
+WinCon restricts its listening address to the Tailscale IPv4 address only, and additionally restricts access through source IP checks and a Windows Firewall inbound rule. We have confirmed on real hardware that devices on the same LAN cannot connect. However, these measures are not a substitute for restricting sources with ACLs.
 
-## 主な機能
+## Key Features
 
-| 機能 | 概要 |
+| Feature | Overview |
 | --- | --- |
-| コマンド実行 | Windows 上でコマンドを実行し、実行結果を取得 |
-| ファイル操作 | ファイルやフォルダーの操作、アップロード、ダウンロード |
-| 画面取得 | 接続されているモニターの一覧および画面画像の取得 |
-| UI 要素取得 | 指定したアプリケーションの UI 要素と位置情報の取得 |
-| マウス操作 | クリック、ドラッグ、スクロールなど |
-| キーボード操作 | キー入力、複数キーの入力、テキスト入力 |
-| アプリ操作 | Windows アプリケーションの起動 |
-| WinCon の停止・再起動 | WinCon 自体の停止と再起動（Windows OS の電源操作ではありません。起動中のアプリは閉じません） |
-| 状態確認 | サーバーの稼働状態、利用可能な機能、要求の処理状況の確認 |
+| Command execution | Run commands on Windows and retrieve the results |
+| File operations | Operate on files and folders, upload, and download |
+| Screen capture | Retrieve the list of connected monitors and screen images |
+| UI element retrieval | Retrieve UI elements and position information for a specified application |
+| Mouse operations | Click, drag, scroll, and more |
+| Keyboard operations | Key input, multi-key input, and text input |
+| App operations | Launch Windows applications |
+| Stop/restart WinCon | Stop and restart WinCon itself (this is not a Windows OS power operation, and running applications are not closed) |
+| Status check | Check the server's running status, available features, and request processing status |
 
-## 動作要件
+## Requirements
 
-### 実行環境
+### Runtime Environment
 
-- Windows 11（x64）で実機確認済み。Windows 10 は未確認です。
+- Verified on real hardware with Windows 11 (x64). Windows 10 has not been verified.
 - Tailscale
-- 適切に設定された Tailscale ACL
-- 初回導入時に使用する Windows の管理者権限
+- Properly configured Tailscale ACLs
+- Windows administrator privileges for the initial installation
 
-WinCon は自己完結型（self-contained）のアプリケーションとしてビルドされるため、実行先の Windows PC に .NET を別途インストールする必要はありません。
+WinCon is built as a self-contained application, so there is no need to separately install .NET on the target Windows PC.
 
-通常の実行タスクは権限昇格なしで動作し、指定した Windows ユーザーがログオンしている間のみ起動します。誰もサインインしていない間は接続できません。
+Regular execution tasks run without privilege elevation and start only while the specified Windows user is logged on. Connections are not possible while no one is signed in.
 
-### ビルド環境
+### Build Environment
 
 - .NET 10 SDK
 - PowerShell
 
-ビルド済みバイナリの配布はありません。利用する場合は、自分でビルドしてください。
+Prebuilt binaries are not distributed. If you want to use WinCon, build it yourself.
 
-## ビルドと導入
+## Build and Installation
 
-### 1. 事前確認
+### 1. Pre-checks
 
-WinCon を起動する前に、Tailscale ACL によって接続元が適切に制限されていることを確認してください。
+Before starting WinCon, verify that the allowed sources are properly restricted by Tailscale ACLs.
 
-認証機能がないため、接続できる端末を信頼できる範囲に限定することが必須です。
+Because there is no authentication, it is essential to limit the devices that can connect to a trusted set.
 
-### 2. ビルド
+### 2. Build
 
-`Build-WinCon.ps1` は、.NET 10 SDK を使用して Windows x64 向けの自己完結版を `Bin` に出力するビルドスクリプトです。
+`Build-WinCon.ps1` is a build script that uses the .NET 10 SDK to output a self-contained build for Windows x64 to `Bin`.
 
-### 3. 配置するファイルとフォルダー
+### 3. Files and Folders to Deploy
 
-ビルドされた `Bin` に加え、以下のファイルとフォルダーを配置します。
+In addition to the built `Bin`, deploy the following files and folders:
 
-- `Config/WinCon.example.json`：設定ファイルのひな形
-- `Licenses`：ライセンス関連ファイル
-- `Work`：作業フォルダー（ファイル操作の相対パスの基準。アクセス制限領域ではありません）
-- `Data`：データ保存フォルダー
-- `Logs`：ログ保存フォルダー
+- `Config/WinCon.example.json`: Template for the configuration file
+- `Licenses`: License-related files
+- `Work`: Working folder (the base for relative paths in file operations; it is not an access-restricted area)
+- `Data`: Data storage folder
+- `Logs`: Log storage folder
 
-`Work`、`Data`、`Logs` は `Bin` と同じ階層に配置します。
+Place `Work`, `Data`, and `Logs` at the same level as `Bin`.
 
-設定ファイルは `Config/WinCon.json` で、初回起動時に既定値で自動生成されます。既定ポートは 18765 です。ポートを変更する場合は、この設定ファイルで変更します。
+The configuration file is `Config/WinCon.json`, which is automatically generated with default values on first launch. The default port is 18765. To change the port, edit this configuration file.
 
-### 4. 初回導入
+### 4. Initial Installation
 
-初回導入には `Install-WinCon.ps1` を使用します。
+Use `Install-WinCon.ps1` for the initial installation.
 
-このスクリプトは、指定した Windows ユーザーのログオン中に WinCon を権限昇格なしで起動するタスクと、Tailscale インターフェースに限定した Windows のファイアウォール受信規則を登録します。
+This script registers a task that launches WinCon without privilege elevation while the specified Windows user is logged on, and a Windows Firewall inbound rule restricted to the Tailscale interface.
 
-初回導入時には管理者権限が必要です。
+Administrator privileges are required for the initial installation.
 
-`-InteractiveUser` で対象の Windows ユーザーを指定します。`-WhatIf` を使用すると、登録対象や設定ポートを事前に確認できます。
+Specify the target Windows user with `-InteractiveUser`. Using `-WhatIf` lets you preview what will be registered and which port will be configured.
 
-### 5. 接続先とネットワーク設定
+### 5. Connection Target and Network Settings
 
-接続先には Tailscale の MagicDNS 名を優先して使用します。予備の接続先として Tailscale IPv4 アドレスも使用できます。
+Prefer the Tailscale MagicDNS name as the connection target. The Tailscale IPv4 address can also be used as a fallback.
 
-接続ポートを変更する場合は、操作端末側の設定、Tailscale ACL、Windows のファイアウォール受信規則の設定を一致させてください。
+If you change the connection port, make sure the settings on the controlling device, the Tailscale ACLs, and the Windows Firewall inbound rule all match.
 
-Tailscale より先に WinCon が起動した場合は、常駐したまま定期的に確認し、Tailscale のアドレスが割り当てられた時点で待ち受けを開始します。
+If WinCon starts before Tailscale, it stays resident, checks periodically, and begins listening as soon as a Tailscale address is assigned.
 
-## API の概要
+## API Overview
 
-WinCon は HTTP API を通じて Windows PC を操作します。
+WinCon operates the Windows PC through an HTTP API.
 
-利用可能な機能は `GET /health` の応答に含まれる `data.capabilities` で確認できます。
+You can check the available features in `data.capabilities` of the `GET /health` response.
 
-### エンドポイント一覧
+### Endpoint List
 
-| メソッド | エンドポイント | 概要 |
+| Method | Endpoint | Overview |
 | --- | --- | --- |
-| GET | `/health` | 稼働状態と利用可能な機能の確認 |
-| POST | `/command` | コマンド実行 |
-| GET | `/job` | ジョブ情報の取得 |
-| GET | `/job/{id}` | 指定したジョブの情報取得 |
-| POST | `/file` | ファイル・フォルダー操作 |
-| GET | `/file/download` | ファイルのダウンロード |
-| POST | `/file/upload` | ファイルのアップロード |
-| GET | `/screen` | 指定したモニターの画面取得 |
-| GET | `/screen/monitors` | モニター構成の取得 |
-| POST | `/ui` | アプリケーションの UI 要素取得 |
-| POST | `/input` | マウス・キーボード入力 |
-| POST | `/app` | アプリケーションの起動 |
-| POST | `/system` | WinCon 自体の停止・再起動 |
-| GET | `/requests` | 指定した要求の処理状況の確認 |
+| GET | `/health` | Check running status and available features |
+| POST | `/command` | Execute commands |
+| GET | `/job` | Retrieve job information |
+| GET | `/job/{id}` | Retrieve information for a specified job |
+| POST | `/file` | File and folder operations |
+| GET | `/file/download` | Download a file |
+| POST | `/file/upload` | Upload a file |
+| GET | `/screen` | Capture the screen of a specified monitor |
+| GET | `/screen/monitors` | Retrieve the monitor configuration |
+| POST | `/ui` | Retrieve UI elements of an application |
+| POST | `/input` | Mouse and keyboard input |
+| POST | `/app` | Launch an application |
+| POST | `/system` | Stop or restart WinCon itself |
+| GET | `/requests` | Check the processing status of a specified request |
 
-### 共通応答形式
+### Common Response Format
 
-JSON 形式の API 応答は、成功時に `ok: true` と `data` を返します。
+JSON API responses return `ok: true` and `data` on success.
 
-失敗時には `ok: false` と `error` を返します。`error` には以下の情報が含まれます。
+On failure, they return `ok: false` and `error`. `error` contains the following information:
 
-- `code`：エラーコード
-- `message`：エラーの説明
-- `retryable`：再試行の可否
+- `code`: Error code
+- `message`: Description of the error
+- `retryable`: Whether the request can be retried
 
-失敗時にも、追加情報が `data` に含まれる場合があります。
+Even on failure, additional information may be included in `data`.
 
-ファイル転送や画面画像など、データの取得・転送を行う API もあります。
+Some APIs retrieve or transfer data, such as file transfers and screen images.
 
-### ファイル操作
+### File Operations
 
-ファイル操作における相対パスは `Work` フォルダーを基準とします。`Work` は基準位置にすぎず、操作できる範囲の制限ではありません。ファイル操作は、WinCon を実行している Windows ユーザーの権限で届く範囲に対して行われます。
+Relative paths in file operations are based on the `Work` folder. `Work` is merely a reference location and not a limit on the scope of operations. File operations are performed on anything reachable with the privileges of the Windows user running WinCon.
 
-### 画面取得と入力操作
+### Screen Capture and Input Operations
 
-モニター番号は 0 から始まります。
+Monitor numbers start from 0.
 
-座標を指定する入力操作では、取得したモニター構成の情報と `layout_fingerprint` を使用します。
+For input operations that specify coordinates, use the retrieved monitor configuration information and `layout_fingerprint`.
 
-UI 要素の位置情報は、対応するモニターの画面画像を基準として返されます。
+The position information of UI elements is returned relative to the screen image of the corresponding monitor.
 
-### 要求の処理状況
+### Request Processing Status
 
-対応する変更系 API では、`client_request_id` を利用した要求の重複防止と処理状況の確認が可能です。
+For supported state-changing APIs, `client_request_id` can be used to prevent duplicate requests and check processing status.
 
-要求の状態は以下のいずれかです。
+A request's status is one of the following:
 
-| 状態 | 意味 |
+| Status | Meaning |
 | --- | --- |
-| `received` | 要求を受信済み |
-| `running` | 処理中 |
-| `done` | 正常終了 |
-| `failed` | 異常終了 |
+| `received` | Request has been received |
+| `running` | Being processed |
+| `done` | Completed successfully |
+| `failed` | Completed abnormally |
 
-処理記録は完了後、既定で10分間保持されます。記録件数の既定上限は200件です。保持期間や上限を過ぎた記録は消え、その後は同じ `client_request_id` でも重複防止は効かなくなります。
+Processing records are retained for 10 minutes by default after completion. The default maximum number of records is 200. Records that exceed the retention period or the limit are removed, and after that, duplicate prevention no longer works even with the same `client_request_id`.
 
-状態を照会しても記録は削除されません。
+Querying the status does not delete the record.
 
-`not_found` が返された場合、対象の要求が実行されていないことを保証するものではありません。実行の有無は不明として扱ってください。
+If `not_found` is returned, it does not guarantee that the target request was not executed. Treat whether it was executed as unknown.
 
-### 利用可能な機能の違い
+### Differences in Available Features
 
-通常起動時にはコマンド実行、ジョブ取得、アプリ操作の各 API が有効になります。
+In a normal launch, the command execution, job retrieval, and app operation APIs are enabled.
 
-これらのモジュールを登録しない隔離テスト環境では、該当する API は `not_supported` を返します。
+In isolated test environments where these modules are not registered, the corresponding APIs return `not_supported`.
 
-## 既知の制限
+## Known Limitations
 
-- 画面ロック中、UAC ダイアログ表示中、セッション切断中は、画面取得・UI 要素取得・入力操作が `locked` エラーになります。コマンド実行、ファイル操作、アプリ起動は動作します。
-- 管理者権限を要求するアプリケーションは起動できず、`not_supported` を返します。UAC ダイアログ自体も操作できません。
-- 排他フルスクリーンのアプリケーションや保護コンテンツは、画面取得で黒画像になる場合があります。
-- 誰もサインインしていない間は接続できません。スリープ中も接続できません（復帰後は自動で接続が回復します）。
+- While the screen is locked, a UAC dialog is displayed, or the session is disconnected, screen capture, UI element retrieval, and input operations fail with a `locked` error. Command execution, file operations, and app launching continue to work.
+- Applications that require administrator privileges cannot be launched and return `not_supported`. The UAC dialog itself also cannot be operated.
+- Exclusive fullscreen applications and protected content may produce a black image in screen capture.
+- Connections are not possible while no one is signed in. Connections are also not possible during sleep (the connection recovers automatically after resuming).
 
-## テストと検証
+## Testing and Verification
 
-WinCon には、基盤機能や API の動作を確認するためのテストスクリプトが含まれています。
+WinCon includes test scripts for verifying the foundational features and API behavior.
 
-| スクリプト | 検証内容 |
+| Script | What it verifies |
 | --- | --- |
-| `Tests/Test-Foundation.ps1` | 隔離 HTTP 環境での基盤機能の検証 |
-| `Tests/Test-SystemLive.ps1` | 自己完結版を使用した Windows PC 上での動作検証 |
-| `Tests/Test-MuseApi.ps1` | 稼働中の WinCon に対する API の検証 |
+| `Tests/Test-Foundation.ps1` | Verification of foundational features in an isolated HTTP environment |
+| `Tests/Test-SystemLive.ps1` | Verification of operation on a Windows PC using the self-contained build |
+| `Tests/Test-MuseApi.ps1` | Verification of the API against a running WinCon |
 
-### 基盤機能の検証
+### Foundation Verification
 
-`Test-Foundation.ps1` では、以下のオプションが利用できます。
+The following options are available in `Test-Foundation.ps1`:
 
-- `-LargeTransfer`：1 GiB のファイル転送を含む検証
-- `-Mode desktop-live`：専用ウィンドウへの入力とクリップボードを使用する検証
-- `-Mode desktop-text`：キー入力、文字入力、貼り付けの検証
+- `-LargeTransfer`: Verification including a 1 GiB file transfer
+- `-Mode desktop-live`: Verification using input to a dedicated window and the clipboard
+- `-Mode desktop-text`: Verification of key input, character input, and pasting
 
-画面操作を伴うテストでは、実際にデスクトップへの入力やクリップボードの使用が発生します。
+Tests that involve screen operations actually send input to the desktop and use the clipboard.
 
-### 実環境での検証
+### Live Environment Verification
 
-`Test-SystemLive.ps1` は、`Work` に展開された自己完結版を使用し、Windows PC 自身の Tailscale IPv4 を通じて検証します。
+`Test-SystemLive.ps1` uses the self-contained build deployed to `Work` and verifies through the Windows PC's own Tailscale IPv4 address.
 
-同じ WinCon のプロセスが既に実行されている場合、テストは中断されます。
+If a process of the same WinCon is already running, the test is aborted.
 
-`Test-MuseApi.ps1` は、WinCon が稼働している状態で使用します。
+`Test-MuseApi.ps1` is used while WinCon is running.
 
-### 初回導入後の確認
+### Post-Installation Checks
 
-以下の項目は、初回導入後に実環境で手動確認してください。
+Manually verify the following items in the live environment after the initial installation:
 
-- Tailscale ACL による接続元の制限
-- 許可されていない端末からの接続拒否
+- Restriction of allowed sources by Tailscale ACLs
+- Rejection of connections from devices that are not allowed
 
-## ライセンス
+## License
 
-WinCon は MIT License のもとで公開されています。
+WinCon is released under the MIT License.
 
-第三者のライセンス関連情報については、`Licenses` フォルダーを参照してください。
+For third-party license information, see the `Licenses` folder.
