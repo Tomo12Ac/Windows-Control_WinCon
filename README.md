@@ -1,44 +1,223 @@
 # WinCon V1
 
-> [!WARNING]
-> **WinCon には認証がありません。** WinCon に接続できる端末では、どの利用者やプロセスも、WinCon を実行している Windows ユーザーの権限で任意のコマンドを実行できます。
+WinCon（Windows Control）は、Tailscale 経由で Windows PC を遠隔操作するための HTTP API サーバーです。
+
+個人向け AI エージェント「Muse」が Windows PC を操作できるようにすることを目的として開発されましたが、Muse 専用の仕様はなく、汎用の HTTP クライアントからも利用できます。コマンド実行、ファイル操作、画面取得、マウス・キーボード入力など、Windows PC のさまざまな操作を HTTP API を通じて行えます。
+
+> [!CAUTION]
+> **WinCon には認証機能が一切ありません。**
 >
-> **起動前に必ず Tailscale ACL で接続元を制限してください。** 信頼する操作端末と対象の Windows PC 自身だけに接続を許可し、ほかの端末から接続できないことを確認してください。インターネットには公開しないでください。
+> WinCon に接続できる端末上の利用者やプロセスは、WinCon を実行している Windows ユーザーの権限で任意のコマンドを実行できます。ファイルの閲覧・変更・削除や画面取得なども可能です。同じ PC 上の他のユーザーやプロセスからも、接続を許可した経路では同様に操作できます。
+>
+> **起動前に必ず Tailscale ACL で接続元を制限してください。**
+>
+> - Tailscale の既定 ACL は tailnet 内の全端末間の接続を許可します。未設定のままでは、tailnet 内のすべての端末から WinCon に接続できます。
+> - 信頼できる操作端末と対象の Windows PC 自身にのみ接続を許可してください。
+> - 許可していない端末から接続できないことを確認してください。
+> - インターネットには絶対に公開しないでください。Tailscale Funnel や端末共有で WinCon のポートを外部へ公開することも禁止です。
+>
+> WinCon の安全性は、Tailscale ACL などによるネットワークのアクセス制限に依存します。利用は自己責任で行ってください。
 
-## ビルドと初回導入
+WinCon は待ち受けを Tailscale IPv4 アドレスのみに限定し、接続元 IP の検査と Windows ファイアウォールの受信規則でも制限します。同じ LAN 内の端末からは接続できないことを実機で確認しています。ただし、これらは ACL による接続元制限の代わりにはなりません。
 
-- `Build-WinCon.ps1` は .NET 10 SDK で Windows x64 の自己完結版を `Bin` に出力する。端末側で .NET をインストールする必要はない。配布時は `Config/WinCon.example.json` と `Licenses` を同梱し、`Bin` と同じ階層に `Work`、`Data`、`Logs` を用意する。
-- `Install-WinCon.ps1 -InteractiveUser <Windowsユーザー>` は管理者が初回導入時に実行する。ログオン中のみ、権限昇格なしで起動するタスクと、Tailscale インターフェースに限定した受信規則を登録する。`-WhatIf` で登録対象と設定ポートを確認できる。
-- 接続先は MagicDNS 名を優先し、予備に Tailscale IPv4 を使う。利用者が Tailscale ACL で Muse VM と Windows PC 自身だけに接続元を絞る。ポート変更時は各端末・Muse の設定、ACL、Windows の受信規則を合わせて変更する。
+## 主な機能
 
-## API
-
-利用できる機能は `GET /health` の `data.capabilities` で確認できる。JSON 応答は成功時に `ok: true` と `data`、失敗時に `ok: false` と `error`（`code`、`message`、`retryable`）を返す。失敗時にも追加情報が `data` に入る場合がある。
-
-| 呼び口 | 使用するキー |
+| 機能 | 概要 |
 | --- | --- |
-| `POST /file` | `op`、`path`、操作に応じて `destination`、`text`、`append`、`recursive`、`encoding`、`client_request_id`。相対パスは `Work` が基準。 |
-| `GET /file/download` / `POST /file/upload` | クエリに `path`。upload では任意の `client_request_id` とバイナリ本文。 |
-| `GET /screen?monitor=0` / `GET /screen/monitors` | モニター番号は0始まり。取得した構成の指紋を座標入力に使う。 |
-| `POST /ui` | `pid` または `title` を1つ指定。要素ごとの `monitor` に対応する画像の `bounds` を返す。 |
-| `POST /input` | `op`。座標を使う操作には `monitor`、`width`、`height`、`layout_fingerprint`、`x`、`y`。ドラッグは `to_x` と `to_y`、クリックは任意の `button`、`count`、`interval_ms`、スクロールは `delta`、キーは `keys` 配列、文字は `text` と任意の `mode`（`direct` / `clipboard`）。 |
-| `POST /system` | `op` に `stop`、`restart`、`restart_force`。受理時は `accepted`、再起動時は `restart_id`。 |
-| `GET /requests` | クエリに `client_request_id` を1件指定。記録がなければ `not_found`（実行有無不明）。 |
+| コマンド実行 | Windows 上でコマンドを実行し、実行結果を取得 |
+| ファイル操作 | ファイルやフォルダーの操作、アップロード、ダウンロード |
+| 画面取得 | 接続されているモニターの一覧および画面画像の取得 |
+| UI 要素取得 | 指定したアプリケーションの UI 要素と位置情報の取得 |
+| マウス操作 | クリック、ドラッグ、スクロールなど |
+| キーボード操作 | キー入力、複数キーの入力、テキスト入力 |
+| アプリ操作 | Windows アプリケーションの起動 |
+| WinCon の停止・再起動 | WinCon 自体の停止と再起動（Windows OS の電源操作ではありません。起動中のアプリは閉じません） |
+| 状態確認 | サーバーの稼働状態、利用可能な機能、要求の処理状況の確認 |
 
-通常起動時は `POST /command`、`GET /job`、`GET /job/{id}`、`POST /app` も有効になる。両モジュールを登録しない隔離テストでは、これらの呼び口は `not_supported` を返す。
+## 動作要件
 
-共通応答は `ApiReply` を使う。接続元・Host・Origin・Content-Type の検査とログは `WinConHttp` の共通処理で行う。
+### 実行環境
 
-実装済みの変更系は、`Program` がプロセス内で一つ生成する `MutationHistory` を共有する。記録は完了から既定10分保持し、既定200件が上限。照会では記録を消費しない。
+- Windows 11（x64）で実機確認済み。Windows 10 は未確認です。
+- Tailscale
+- 適切に設定された Tailscale ACL
+- 初回導入時に使用する Windows の管理者権限
 
-- `Begin(string id, string endpoint, string? fingerprint = null)` は `(Existing, Ticket, FingerprintMismatch)` を返す。初回は `Ticket`、同じ要求の再送は `Existing`、指紋の不一致は `FingerprintMismatch` が返る。すべて空または偽の場合は、上限が未完了の記録で埋まっている。
-- 初回の状態は `received`。`Ticket.Start()` で `running`、`Ticket.Complete(string? error)` で成功時は `done`（`null`）、失敗時は `failed`（エラーコード）になる。`Find(string id)` は `MutationRecord?` を返す。
-- `ExecuteAsync(HttpContext context, string endpoint, string? id, Func<Task<IResult>> operation, string? fingerprint = null)` は上の処理と重複防止をまとめた共通メソッド。
-- 指紋を使う場合は、同じ要求に対して安定したダイジェスト文字列を `fingerprint` に渡す。指紋は比較に使い、応答やログへ出力しない。
+WinCon は自己完結型（self-contained）のアプリケーションとしてビルドされるため、実行先の Windows PC に .NET を別途インストールする必要はありません。
 
-## 検証
+通常の実行タスクは権限昇格なしで動作し、指定した Windows ユーザーがログオンしている間のみ起動します。誰もサインインしていない間は接続できません。
 
-- `Tests/Test-Foundation.ps1 -LargeTransfer` は Windows 上の隔離 HTTP で規定の1 GiB 転送を含む自動検証を行う。`-Mode desktop-live` は専用の窓への入力とクリップボード使用を伴う。`-Mode desktop-text` は専用の窓でキー・文字・貼り付けを確認する。
-- `Tests/Test-SystemLive.ps1` は `Work` に展開した自己完結版を Windows PC 自身の Tailscale IPv4 で検証する。開始前に同じ WinCon のプロセスが動いている場合は中断する。
-- `Tests/Test-MuseApi.ps1` は稼働中の WinCon に対して現行 API（/health、/command、/job、/requests、/file、/screen、/ui、/input、/app、/system）の検査を行う。前提として WinCon が稼働中であること。
-- 接続元制限、画面ロック・UAC・セッション切断、スリープ復帰、ログオン時の自動起動、72時間連続稼働は、初回導入後に手動で確認する。
+### ビルド環境
+
+- .NET 10 SDK
+- PowerShell
+
+ビルド済みバイナリの配布はありません。利用する場合は、自分でビルドしてください。
+
+## ビルドと導入
+
+### 1. 事前確認
+
+WinCon を起動する前に、Tailscale ACL によって接続元が適切に制限されていることを確認してください。
+
+認証機能がないため、接続できる端末を信頼できる範囲に限定することが必須です。
+
+### 2. ビルド
+
+`Build-WinCon.ps1` は、.NET 10 SDK を使用して Windows x64 向けの自己完結版を `Bin` に出力するビルドスクリプトです。
+
+### 3. 配置するファイルとフォルダー
+
+ビルドされた `Bin` に加え、以下のファイルとフォルダーを配置します。
+
+- `Config/WinCon.example.json`：設定ファイルのひな形
+- `Licenses`：ライセンス関連ファイル
+- `Work`：作業フォルダー（ファイル操作の相対パスの基準。アクセス制限領域ではありません）
+- `Data`：データ保存フォルダー
+- `Logs`：ログ保存フォルダー
+
+`Work`、`Data`、`Logs` は `Bin` と同じ階層に配置します。
+
+設定ファイルは `Config/WinCon.json` で、初回起動時に既定値で自動生成されます。既定ポートは 18765 です。ポートを変更する場合は、この設定ファイルで変更します。
+
+### 4. 初回導入
+
+初回導入には `Install-WinCon.ps1` を使用します。
+
+このスクリプトは、指定した Windows ユーザーのログオン中に WinCon を権限昇格なしで起動するタスクと、Tailscale インターフェースに限定した Windows のファイアウォール受信規則を登録します。
+
+初回導入時には管理者権限が必要です。
+
+`-InteractiveUser` で対象の Windows ユーザーを指定します。`-WhatIf` を使用すると、登録対象や設定ポートを事前に確認できます。
+
+### 5. 接続先とネットワーク設定
+
+接続先には Tailscale の MagicDNS 名を優先して使用します。予備の接続先として Tailscale IPv4 アドレスも使用できます。
+
+接続ポートを変更する場合は、操作端末側の設定、Tailscale ACL、Windows のファイアウォール受信規則の設定を一致させてください。
+
+Tailscale より先に WinCon が起動した場合は、常駐したまま定期的に確認し、Tailscale のアドレスが割り当てられた時点で待ち受けを開始します。
+
+## API の概要
+
+WinCon は HTTP API を通じて Windows PC を操作します。
+
+利用可能な機能は `GET /health` の応答に含まれる `data.capabilities` で確認できます。
+
+### エンドポイント一覧
+
+| メソッド | エンドポイント | 概要 |
+| --- | --- | --- |
+| GET | `/health` | 稼働状態と利用可能な機能の確認 |
+| POST | `/command` | コマンド実行 |
+| GET | `/job` | ジョブ情報の取得 |
+| GET | `/job/{id}` | 指定したジョブの情報取得 |
+| POST | `/file` | ファイル・フォルダー操作 |
+| GET | `/file/download` | ファイルのダウンロード |
+| POST | `/file/upload` | ファイルのアップロード |
+| GET | `/screen` | 指定したモニターの画面取得 |
+| GET | `/screen/monitors` | モニター構成の取得 |
+| POST | `/ui` | アプリケーションの UI 要素取得 |
+| POST | `/input` | マウス・キーボード入力 |
+| POST | `/app` | アプリケーションの起動 |
+| POST | `/system` | WinCon 自体の停止・再起動 |
+| GET | `/requests` | 指定した要求の処理状況の確認 |
+
+### 共通応答形式
+
+JSON 形式の API 応答は、成功時に `ok: true` と `data` を返します。
+
+失敗時には `ok: false` と `error` を返します。`error` には以下の情報が含まれます。
+
+- `code`：エラーコード
+- `message`：エラーの説明
+- `retryable`：再試行の可否
+
+失敗時にも、追加情報が `data` に含まれる場合があります。
+
+ファイル転送や画面画像など、データの取得・転送を行う API もあります。
+
+### ファイル操作
+
+ファイル操作における相対パスは `Work` フォルダーを基準とします。`Work` は基準位置にすぎず、操作できる範囲の制限ではありません。ファイル操作は、WinCon を実行している Windows ユーザーの権限で届く範囲に対して行われます。
+
+### 画面取得と入力操作
+
+モニター番号は 0 から始まります。
+
+座標を指定する入力操作では、取得したモニター構成の情報と `layout_fingerprint` を使用します。
+
+UI 要素の位置情報は、対応するモニターの画面画像を基準として返されます。
+
+### 要求の処理状況
+
+対応する変更系 API では、`client_request_id` を利用した要求の重複防止と処理状況の確認が可能です。
+
+要求の状態は以下のいずれかです。
+
+| 状態 | 意味 |
+| --- | --- |
+| `received` | 要求を受信済み |
+| `running` | 処理中 |
+| `done` | 正常終了 |
+| `failed` | 異常終了 |
+
+処理記録は完了後、既定で10分間保持されます。記録件数の既定上限は200件です。保持期間や上限を過ぎた記録は消え、その後は同じ `client_request_id` でも重複防止は効かなくなります。
+
+状態を照会しても記録は削除されません。
+
+`not_found` が返された場合、対象の要求が実行されていないことを保証するものではありません。実行の有無は不明として扱ってください。
+
+### 利用可能な機能の違い
+
+通常起動時にはコマンド実行、ジョブ取得、アプリ操作の各 API が有効になります。
+
+これらのモジュールを登録しない隔離テスト環境では、該当する API は `not_supported` を返します。
+
+## 既知の制限
+
+- 画面ロック中、UAC ダイアログ表示中、セッション切断中は、画面取得・UI 要素取得・入力操作が `locked` エラーになります。コマンド実行、ファイル操作、アプリ起動は動作します。
+- 管理者権限を要求するアプリケーションは起動できず、`not_supported` を返します。UAC ダイアログ自体も操作できません。
+- 排他フルスクリーンのアプリケーションや保護コンテンツは、画面取得で黒画像になる場合があります。
+- 誰もサインインしていない間は接続できません。スリープ中も接続できません（復帰後は自動で接続が回復します）。
+
+## テストと検証
+
+WinCon には、基盤機能や API の動作を確認するためのテストスクリプトが含まれています。
+
+| スクリプト | 検証内容 |
+| --- | --- |
+| `Tests/Test-Foundation.ps1` | 隔離 HTTP 環境での基盤機能の検証 |
+| `Tests/Test-SystemLive.ps1` | 自己完結版を使用した Windows PC 上での動作検証 |
+| `Tests/Test-MuseApi.ps1` | 稼働中の WinCon に対する API の検証 |
+
+### 基盤機能の検証
+
+`Test-Foundation.ps1` では、以下のオプションが利用できます。
+
+- `-LargeTransfer`：1 GiB のファイル転送を含む検証
+- `-Mode desktop-live`：専用ウィンドウへの入力とクリップボードを使用する検証
+- `-Mode desktop-text`：キー入力、文字入力、貼り付けの検証
+
+画面操作を伴うテストでは、実際にデスクトップへの入力やクリップボードの使用が発生します。
+
+### 実環境での検証
+
+`Test-SystemLive.ps1` は、`Work` に展開された自己完結版を使用し、Windows PC 自身の Tailscale IPv4 を通じて検証します。
+
+同じ WinCon のプロセスが既に実行されている場合、テストは中断されます。
+
+`Test-MuseApi.ps1` は、WinCon が稼働している状態で使用します。
+
+### 初回導入後の確認
+
+以下の項目は、初回導入後に実環境で手動確認してください。
+
+- Tailscale ACL による接続元の制限
+- 許可されていない端末からの接続拒否
+
+## ライセンス
+
+WinCon は MIT License のもとで公開されています。
+
+第三者のライセンス関連情報については、`Licenses` フォルダーを参照してください。
