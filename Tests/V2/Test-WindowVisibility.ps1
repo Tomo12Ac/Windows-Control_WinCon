@@ -77,7 +77,8 @@ public sealed class Probe
             fixture.toolWindow = tool;
             fixture.extent = size;
             var result = fixture.Read(42, 123, 1, "test", app,
-                desktop.HasValue ? new IVirtualDesktopManager(desktop.Value) : null);
+                desktop.HasValue ? new IVirtualDesktopManager(desktop.Value) : null)
+                ?? throw new InvalidOperationException("Synthetic window disappeared.");
             var row = JsonSerializer.SerializeToElement(result, json);
             var bounds = row.GetProperty("bounds");
             if (size is { } dimensions &&
@@ -88,7 +89,8 @@ public sealed class Probe
             bool eligible = shown && desktop is true && cloaked is false && !tool;
             bool expected = eligible && size is (> 0, > 0);
             string? reason = eligible && size is null ? "bounds_unavailable" : null;
-            if (row.GetProperty("is_visible").GetBoolean() != expected ||
+            if (result.IsShown != shown || row.TryGetProperty("is_shown", out _) ||
+                row.GetProperty("is_visible").GetBoolean() != expected ||
                 row.GetProperty("visibility_unknown_reason").GetString() != reason ||
                 (bounds.ValueKind == JsonValueKind.Null) != (size is null))
                 throw new Exception($"Unexpected state for shown={shown}, desktop={desktop}, cloaked={cloaked}, tool={tool}, size={size}");

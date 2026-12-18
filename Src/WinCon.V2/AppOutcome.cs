@@ -63,6 +63,13 @@ internal static class ExistingApp
         {
             if (windows.Length != 0 && windows.All(p => p.Window.OnCurrentDesktop == false))
                 throw AppFailure.Denied();
+            // Hidden helper windows can stay on this desktop after the main
+            // window moves. Keep them in status results, not the desktop decision.
+            if (windows.Any(p => p.Window is { OnCurrentDesktop: false, IsShown: true,
+                    IsToolWindow: false, Bounds: { Width: > 0, Height: > 0 } }) &&
+                !windows.Any(p => p.Window is { OnCurrentDesktop: not false, IsShown: true,
+                    IsToolWindow: false, Bounds: null or { Width: > 0, Height: > 0 } }))
+                throw AppFailure.Denied();
             if (windows.Any(p => p.Window.OnCurrentDesktop == null || p.Window.IsCloaked == null))
                 throw new AppFailure("internal", "Window state unavailable.");
             throw AppFailure.Missing();

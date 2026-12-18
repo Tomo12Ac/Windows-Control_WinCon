@@ -12,7 +12,11 @@ internal sealed record Bounds(int X, int Y, int Width, int Height);
 
 internal sealed record AppWindow(string WindowId, string Title, Bounds? Bounds, bool IsMinimized, bool IsMaximized,
     bool IsForeground, bool IsVisible, string? VisibilityUnknownReason, bool? IsCloaked, bool IsToolWindow, bool? OnCurrentDesktop,
-    [property: JsonIgnore] nint Handle, [property: JsonIgnore] int Owner);
+    [property: JsonIgnore] nint Handle, [property: JsonIgnore] int Owner)
+{
+    // Windows can cloak a shown window when it belongs to another desktop.
+    internal bool IsShown { get; init; }
+}
 
 internal sealed record AppInfo(int ProcessId, string? ProcessName, string? StartedAt, bool? IsProtected,
     List<AppWindow> Windows);
@@ -188,7 +192,8 @@ internal sealed class WindowCatalog : IDisposable
         bool? cloaked = DwmGetWindowAttribute(hwnd, 14, out int hidden, 4) == 0 ? hidden != 0 : null;
         var tool = (GetWindowLongW(hwnd, -20) & 0x80) != 0;
         Bounds? bounds = GetWindowRect(hwnd, out var r) ? new(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top) : null;
-        bool otherwiseVisible = IsWindowVisible(hwnd) && current == true && cloaked == false && !tool;
+        bool shown = IsWindowVisible(hwnd);
+        bool otherwiseVisible = shown && current == true && cloaked == false && !tool;
         bool visible = otherwiseVisible && bounds is { Width: > 0, Height: > 0 };
         // Only an otherwise-visible window whose size could not be read is
         // indeterminate; every other false is a determined non-visible state.
@@ -197,7 +202,7 @@ internal sealed class WindowCatalog : IDisposable
         lock (gate)
             if (!identities.TryGetValue(hwnd, out var now) || now.Key != key) return null;
         return new(key, text.ToString(), bounds, IsIconic(hwnd), IsZoomed(hwnd), GetForegroundWindow() == hwnd,
-            visible, visibilityUnknownReason, cloaked, tool, current, hwnd, owner);
+            visible, visibilityUnknownReason, cloaked, tool, current, hwnd, owner) { IsShown = shown };
     }
 
     public void Validate(AppInfo app, AppWindow window, bool closing)

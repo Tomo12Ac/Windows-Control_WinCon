@@ -34,7 +34,7 @@ internal static class AppChecks
 
         AppWindow top = new("top", "", new Bounds(0, 0, 320, 200), IsMinimized: false, IsMaximized: false,
             IsForeground: false, IsVisible: true, VisibilityUnknownReason: null, IsCloaked: false,
-            IsToolWindow: false, OnCurrentDesktop: true, Handle: 0, Owner: 0);
+            IsToolWindow: false, OnCurrentDesktop: true, Handle: 0, Owner: 0) { IsShown = true };
         var unknown = top with { Bounds = null, IsVisible = false, VisibilityUnknownReason = "bounds_unavailable" };
         var visibleJson = JsonSerializer.SerializeToElement(top, json);
         var unknownJson = JsonSerializer.SerializeToElement(unknown, json);
@@ -45,6 +45,29 @@ internal static class AppChecks
             throw new InvalidDataException("Unexpected window visibility fields.");
         var front = top with { WindowId = "front", IsForeground = true };
         AppInfo sample = new(1, "fixture", "2026-01-01T00:00:00.0000000Z", false, [top, front]);
+        var away = top with { WindowId = "away", OnCurrentDesktop = false, IsCloaked = true, IsVisible = false };
+        var hidden = top with { WindowId = "helper", IsShown = false, IsVisible = false };
+        var zero = top with { Bounds = new Bounds(0, 0, 0, 0), IsVisible = false };
+        var tool = top with { IsToolWindow = true, IsVisible = false };
+        var cloaked = top with { IsCloaked = true, IsVisible = false };
+        void ExpectFailure(string code, params AppWindow[] windows)
+        {
+            var observed = sample with { Windows = [.. windows] };
+            try { ExistingApp.Select([new("fixture", observed)], [], true, null, settings); }
+            catch (AppFailure e) when (e.Code == code) { return; }
+            throw new InvalidDataException($"Expected {code} for existing app.");
+        }
+        ExpectFailure("forbidden", away);
+        ExpectFailure("forbidden", hidden, away, tool, zero);
+        ExpectFailure("not_found", hidden, tool, zero);
+        ExpectFailure("not_found", cloaked, hidden);
+        ExpectFailure("not_found", away, cloaked);
+        ExpectFailure("not_found", away, unknown);
+        ExpectFailure("internal", away, top with { IsVisible = false, OnCurrentDesktop = null });
+        ExpectFailure("not_found");
+        if (ExistingApp.Select([new("fixture", sample with { Windows = [away, hidden, top] })],
+                [], true, null, settings)?.Window != top)
+            throw new InvalidDataException("A visible current window must take priority.");
         var match = ExistingApp.Select([new("fixture", sample)], ["top", "front"], true, null, settings)
             ?? throw new InvalidDataException("No synthetic foreground candidate.");
         Shape(AppOutcome.ConfirmedFocus("fixture", match.App, match.Window), """
