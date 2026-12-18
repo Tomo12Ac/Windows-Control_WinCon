@@ -2,10 +2,70 @@ using System.Text.Json;
 
 internal static class TargetFixture
 {
-    public static void Run(string statePath, string title)
+    private sealed class ReadOnlyWindow : Form
     {
-        var primary = Screen.PrimaryScreen ?? throw new InvalidOperationException("The primary screen is unavailable.");
-        var location = primary.WorkingArea.Location + new Size(80, 80);
+        protected override bool ShowWithoutActivation => true;
+    }
+
+    public static void RunStall(string title)
+    {
+        using var form = new ReadOnlyWindow { Text = title, Width = 330, Height = 120, ShowInTaskbar = false };
+        using var label = new Label { Text = "読み取り試験・停止前", Dock = DockStyle.Fill };
+        form.Controls.Add(label);
+        form.Shown += async (_, _) =>
+        {
+            Console.WriteLine($"READY {form.Handle}");
+            if (await Task.Run(Console.ReadLine) == "stall" && !form.IsDisposed)
+            {
+                label.Text = "読み取り試験・15秒後に自動復帰します";
+                label.Refresh();
+                Console.WriteLine("STALL");
+                // Deliberately stop only this fixture's UI thread, for a fixed interval.
+                Thread.Sleep(15000);
+                label.Text = "読み取り試験・復帰済み";
+                label.Refresh();
+                Console.WriteLine("RESUMED");
+                await Task.Run(Console.ReadLine);
+            }
+            if (!form.IsDisposed) form.Close();
+        };
+        Application.Run(form);
+    }
+
+    public static void RunLimits(string title)
+    {
+        using var form = new ReadOnlyWindow { Text = title, Width = 360, Height = 220, ShowInTaskbar = false };
+        using var first = new Panel { AccessibleName = "Layer 01", Dock = DockStyle.Fill };
+        form.Controls.Add(first);
+        var parent = first;
+        for (var i = 2; i <= 35; i++)
+        {
+            var next = new Panel { AccessibleName = $"Layer {i:D2}", Dock = DockStyle.Fill };
+            parent.Controls.Add(next);
+            parent = next;
+        }
+        parent.Controls.Add(new Label { Text = "WinCon 読み取り試験", Dock = DockStyle.Fill });
+        form.Shown += async (_, _) =>
+        {
+            Console.WriteLine($"DEPTH {form.Handle}");
+            if (await Task.Run(Console.ReadLine) == "list" && !form.IsDisposed)
+            {
+                first.Dispose();
+                var items = new ListBox { Dock = DockStyle.Fill, AccessibleName = "Test items" };
+                items.Items.AddRange(Enumerable.Range(1, 2100).Select(i => $"Row {i:D4}").ToArray());
+                form.Controls.Add(items);
+                Console.WriteLine("LIST");
+                await Task.Run(Console.ReadLine);
+            }
+            if (!form.IsDisposed) form.Close();
+        };
+        Application.Run(form);
+    }
+
+    public static void Run(string? statePath, string title, Screen? selected = null)
+    {
+        var display = selected ?? Screen.PrimaryScreen ?? throw new InvalidOperationException("The primary screen is unavailable.");
+        var location = display.WorkingArea.Location + new Size(80, 80);
         using var form = new Form
         {
             Text = title, StartPosition = FormStartPosition.Manual, Location = location,
@@ -26,6 +86,29 @@ internal static class TargetFixture
             AccessibleName = "WinCon test pad", BackColor = Color.SteelBlue,
             Location = new Point(24, 155), Size = new Size(360, 105)
         };
+        if (statePath is null)
+        {
+            // Live V2 test. Only a button, no keyboard or pointer recording.
+            form.Controls.Add(button);
+            button.FlatStyle = FlatStyle.Flat;
+            button.BackColor = Color.Gold;
+            button.UseVisualStyleBackColor = false;
+            int count = 0;
+            button.Click += (_, _) =>
+            {
+                button.Text = $"WinCon clicks {++count}";
+                button.BackColor = Color.LimeGreen;
+            };
+            form.Shown += async (_, _) =>
+            {
+                form.Activate();
+                Console.WriteLine($"{form.Handle} {button.Handle}");
+                await Task.Run(Console.ReadLine);
+                if (!form.IsDisposed) form.Close();
+            };
+            Application.Run(form);
+            return;
+        }
         form.Controls.AddRange([field, button, pad]);
         var clicks = 0;
         var drags = 0;

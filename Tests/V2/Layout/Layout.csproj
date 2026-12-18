@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../../Src/WinCon.V2/DevelopmentLayout.cs" Link="DevelopmentLayout.cs" />
+    <Compile Include="../../../Src/WinCon.V2/WinConLayout.cs" Link="WinConLayout.cs" />
+  </ItemGroup>
+</Project>

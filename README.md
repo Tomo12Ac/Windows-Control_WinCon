@@ -1,4 +1,15 @@
-# WinCon V1
+# WinCon V2 development branch
+
+> [!IMPORTANT]
+> This branch is undergoing [stage 9 integration tests](Docs/V2段階8仕様案.md). WinCon uses the V1 startup code, listener and HTTP pipeline in the same application as the V2 features. A separate V1 server is unnecessary. Command execution, command jobs, app launch, launch-or-focus and forced app termination were integrated on 2026-12-17; final verification is pending.
+>
+> With PowerShell 7.4 or later, `Build-WinCon.ps1` builds a validation host in `Bin-V2/Bin` for port 18767. Settings, logs, data and temporary files live under `Bin-V2`. Measurements and build intermediates live under `Work-V2`. [Test-ReleaseLayout.ps1](Tests/V2/Test-ReleaseLayout.ps1) checks the standalone package without stage flags or synthetic screen fixtures.
+>
+> App controls · [Process sampling](Docs/V2段階3仕様.md) · [Screen capture](Docs/V2段階4仕様.md) · [Input](Docs/V2段階5仕様.md) · Launch scope · Files and 7-Zip
+>
+> Do not use the V1 installation instructions below or `Install-WinCon.ps1` with this build.
+
+## WinCon V1
 
 [日本語版 README](README.ja.md)
 

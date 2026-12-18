@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <AssemblyName>WinCon</AssemblyName>
+    <Version>2.0.0</Version>
+    <OutputType>WinExe</OutputType>
+    <WinConValidation Condition="'$(Stage3Tests)' == 'true' or '$(Stage4Tests)' == 'true'">true</WinConValidation>
+    <OutputType Condition="'$(WinConValidation)' == 'true'">Exe</OutputType>
+    <DefineConstants>$(DefineConstants);WINCON_V2</DefineConstants>
+    <DefineConstants Condition="'$(WinConValidation)' == 'true'">$(DefineConstants);WINCON_VALIDATION</DefineConstants>
+    <DefineConstants Condition="'$(Stage3Tests)' == 'true'">$(DefineConstants);STAGE3_TEST</DefineConstants>
+    <DefineConstants Condition="'$(Stage4Tests)' == 'true'">$(DefineConstants);STAGE4_TEST</DefineConstants>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableDefaultContentItems>false</EnableDefaultContentItems>
+    <ApplicationManifest>../WinCon/WinCon.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App.WindowsForms" />
+    <Compile Include="../WinCon/Program.cs;../WinCon/WinConHttp.cs;../WinCon/ListenerSupervisor.cs;../WinCon/WindowsResumeNotification.cs" />
+    <Compile Remove="DevelopmentLayout.cs" Condition="'$(WinConValidation)' != 'true'" />
+    <Compile Include="../../Tests/V2/ValidationHost.cs" Condition="'$(WinConValidation)' == 'true'" />
+    <Compile Include="../WinCon/DisplayLayout.cs" />
+    <Compile Include="../WinCon/FilePath.cs;../WinCon/FileOperationGate.cs;../WinCon/FileTransfer.cs;../WinCon/WinConFileSystem.cs" />
+    <Compile Include="../WinCon/DesktopInput.cs" />
+    <Compile Include="../WinCon/UiTree.cs;../WinCon/UiWorker.cs" />
+    <Compile Include="../../Tests/V2/ScreenFixture.cs" Condition="'$(Stage4Tests)' == 'true'" />
+    <Compile Include="../../Tests/V2/AppChecks.cs" Condition="'$(Stage4Tests)' == 'true'" />
+    <Compile Include="../../Tests/V2/ProcessChecks.cs" Condition="'$(Stage3Tests)' == 'true'" />
+    <Compile Include="../WinCon/ApiReply.cs;../WinCon/RequestLog.cs;../WinCon/TailscaleBinding.cs;../WinCon/WinConSettings.cs;../WinCon/WindowsSession.cs" />
+    <Compile Include="../WinCon/MutationHistory.cs;../WinCon/RequestHistoryEndpoints.cs" />
+    <Compile Include="../WinCon/ReservedCommandEndpoints.cs" />
+    <Compile Include="../WinCon/WinConCommandModule.cs" />
+    <Compile Include="../WinCon/SystemLifecycle.cs;../WinCon/RestartSuccessor.cs" />
+    <PackageReference Include="Serilog" Version="4.4.2" />
+    <PackageReference Include="FlaUI.UIA3" Version="5.0.0" />
+    <PackageReference Include="Serilog.Sinks.File" Version="8.0.0" />
+  </ItemGroup>
+</Project>

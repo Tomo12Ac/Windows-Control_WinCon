@@ -23,6 +23,8 @@ namespace WinCon;
 // host: request recording and duplicate prevention go through the shared
 // MutationHistory (via ExecuteAsync), responses use ApiReply, and GET
 // /requests is served by the host (RequestHistoryEndpoints), not here.
+// The V2 host maps only POST /command here and merges command jobs into its
+// unified /job listing through ListViews, GetView and CancelJob.
 internal sealed class CommandEndpoints : IDisposable
 {
     // Values from the V1 plan (numeric table). Kept as constants here so the
@@ -60,9 +62,32 @@ internal sealed class CommandEndpoints : IDisposable
 
     public void Map(IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapPost("/command", (Delegate)ExecuteCommandAsync);
+        MapCommandOnly(endpoints);
         endpoints.MapGet("/job", (Delegate)ListJobsAsync);
         endpoints.MapGet("/job/{id}", (Delegate)GetJobAsync);
+    }
+
+    public void MapCommandOnly(IEndpointRouteBuilder endpoints) =>
+        endpoints.MapPost("/command", (Delegate)ExecuteCommandAsync);
+
+    public (DateTimeOffset StartedAt, object View)[] ListViews(string? clientRequestId, string? state) =>
+        _jobs.List(clientRequestId, state)
+            .Select(job => (job.StartedAt, (object)BuildJobView(job, markRetrieved: false))).ToArray();
+
+    public object? GetView(string id) =>
+        Guid.TryParseExact(id, "D", out _) && _jobs.Get(id) is { } job
+            ? BuildJobView(job, markRetrieved: true) : null;
+
+    public bool HasJob(string id) => Guid.TryParseExact(id, "D", out _) && _jobs.Get(id) != null;
+
+    // Returns null when the id is not a command job. Accepted is false when
+    // the job already finished; its recorded outcome is left unchanged.
+    public (bool Accepted, string State, string? Outcome)? CancelJob(string id)
+    {
+        if (!Guid.TryParseExact(id, "D", out _) || _jobs.Get(id) is not { } job) return null;
+        bool accepted = job.RequestCancel();
+        var snapshot = job.Snapshot(markRetrieved: false);
+        return (accepted, snapshot.State, snapshot.Outcome);
     }
 
     public void Dispose()
@@ -237,8 +262,11 @@ internal sealed class CommandEndpoints : IDisposable
         return new
         {
             job_id = job.Id,
+            kind = "command",
             client_request_id = job.ClientRequestId,
             state = snapshot.State,
+            outcome = snapshot.Outcome,
+            cancel_requested = snapshot.CancelRequested,
             exit_code = snapshot.ExitCode,
             started_at = job.StartedAt.ToString("O", CultureInfo.InvariantCulture),
             finished_at = snapshot.FinishedAt?.ToString("O", CultureInfo.InvariantCulture),
@@ -399,7 +427,8 @@ internal sealed class TooManyJobsException : Exception { }
 internal sealed class CommandLineTooLongException : Exception { }
 
 internal sealed record JobSnapshot(string State, int? ExitCode, DateTimeOffset? FinishedAt,
-    string Stdout, string Stderr, bool OutputTruncated);
+    string Stdout, string Stderr, bool OutputTruncated, string? Outcome = null,
+    bool CancelRequested = false);
 
 internal sealed class JobRecord
 {
@@ -413,6 +442,25 @@ internal sealed class JobRecord
     private string _stderrPreview = string.Empty;
     private bool _outputTruncated;
     private bool _retrieved;
+    private string? _outcome;
+    private bool _cancelRequested;
+    private readonly CancellationTokenSource _cancel = new();
+
+    public CancellationToken CancelToken => _cancel.Token;
+
+    public bool RequestCancel()
+    {
+        lock (_gate)
+        {
+            if (_state == "done") return false;
+            if (!_cancelRequested)
+            {
+                _cancelRequested = true;
+                _cancel.Cancel();
+            }
+            return true;
+        }
+    }
 
     public JobRecord(string id, string? clientRequestId, DateTimeOffset startedAt,
         string stdoutPath, string stderrPath)
@@ -446,11 +494,12 @@ internal sealed class JobRecord
     }
 
     public void Complete(int? exitCode, string stdoutPreview, string stderrPreview,
-        bool outputTruncated)
+        bool outputTruncated, string? outcome = null)
     {
         lock (_gate)
         {
             _state = "done";
+            _outcome = outcome ?? (_cancelRequested ? "cancelled" : "succeeded");
             _exitCode = exitCode;
             _finishedAt = DateTimeOffset.UtcNow;
             _stdoutPreview = stdoutPreview;
@@ -466,7 +515,7 @@ internal sealed class JobRecord
         {
             if (markRetrieved && _state == "done") _retrieved = true;
             return new JobSnapshot(_state, _exitCode, _finishedAt,
-                _stdoutPreview, _stderrPreview, _outputTruncated);
+                _stdoutPreview, _stderrPreview, _outputTruncated, _outcome, _cancelRequested);
         }
     }
 
@@ -529,9 +578,9 @@ internal sealed class JobManager : IDisposable
         try
         {
             var result = await ProcessJobRunner.RunAsync(request, job.StdoutPath,
-                job.StderrPath, _maximumRuntime, _maxJobOutputBytes);
+                job.StderrPath, _maximumRuntime, _maxJobOutputBytes, job.CancelToken);
             job.Complete(result.ExitCode, result.StdoutPreview,
-                result.StderrPreview, result.OutputTruncated);
+                result.StderrPreview, result.OutputTruncated, result.Outcome);
         }
         catch
         {
@@ -598,12 +647,18 @@ internal sealed class JobManager : IDisposable
 
     public void Dispose()
     {
-        lock (_gate) _disposed = true;
+        JobRecord[] running;
+        lock (_gate)
+        {
+            _disposed = true;
+            running = _jobs.Values.Where(j => !j.IsCompleted).ToArray();
+        }
+        foreach (var job in running) job.RequestCancel();
     }
 }
 
 internal sealed record ProcessRunResult(int? ExitCode, string StdoutPreview,
-    string StderrPreview, bool OutputTruncated);
+    string StderrPreview, bool OutputTruncated, string? Outcome = null);
 
 internal static class ProcessJobRunner
 {
@@ -612,7 +667,7 @@ internal static class ProcessJobRunner
 
     public static async Task<ProcessRunResult> RunAsync(CommandRequest request,
         string stdoutPath, string stderrPath, TimeSpan maximumRuntime,
-        long maxJobOutputBytes)
+        long maxJobOutputBytes, CancellationToken cancel = default)
     {
         var startInfo = new ProcessStartInfo
         {
@@ -644,12 +699,15 @@ internal static class ProcessJobRunner
         Task errTask = PumpAsync(process.StandardError.BaseStream, stderrFile, counter);
 
         using var deadline = new CancellationTokenSource(maximumRuntime);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token, cancel);
+        string? outcome = null;
         try
         {
-            await process.WaitForExitAsync(deadline.Token);
+            await process.WaitForExitAsync(linked.Token);
         }
         catch (OperationCanceledException)
         {
+            outcome = cancel.IsCancellationRequested ? "cancelled" : "timed_out";
             jobObject.Terminate();
             try { await process.WaitForExitAsync(
                 new CancellationTokenSource(TimeSpan.FromSeconds(10)).Token); }
@@ -659,9 +717,9 @@ internal static class ProcessJobRunner
 
         string stdoutPreview = await ReadPreviewAsync(stdoutPath);
         string stderrPreview = await ReadPreviewAsync(stderrPath);
-        int? exitCode = process.HasExited ? process.ExitCode : null;
+        int? exitCode = outcome is null && process.HasExited ? process.ExitCode : null;
         return new ProcessRunResult(exitCode, stdoutPreview, stderrPreview,
-            counter.Truncated);
+            counter.Truncated, outcome);
     }
 
     private static IReadOnlyList<string> BuildArguments(CommandRequest request)

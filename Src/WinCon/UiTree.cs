@@ -8,11 +8,11 @@ using FlaUI.UIA3;
 
 namespace WinCon;
 
-internal sealed record UiQuery(int? Pid, string? Title, DisplayMonitor[] Monitors, string LayoutFingerprint,
+internal sealed partial record UiQuery(int? Pid, string? Title, DisplayMonitor[] Monitors, string LayoutFingerprint,
     int ElementLimit, int DepthLimit, int TimeoutSeconds);
 internal sealed record UiWindow(long Handle, int Pid, string Title);
 internal sealed record UiBounds(int X, int Y, int Width, int Height);
-internal sealed record UiNode(string Text, string Role, bool Clickable, UiBounds Bounds,
+internal sealed partial record UiNode(string Text, string Role, bool Clickable, UiBounds Bounds,
     int Monitor, bool SpansMonitors, string AutomationId, List<UiNode> Children);
 
 internal sealed class UiTree(UiQuery query, Action<int> report)
@@ -22,14 +22,37 @@ internal sealed class UiTree(UiQuery query, Action<int> report)
     private int count;
     private bool truncated;
 
+#if WINCON_V2
     public object Read()
     {
+        try { return ReadTree(); }
+        catch (TimeoutException)
+        {
+            // UI Automation may time out before the host's worker deadline.
+            throw new DesktopApiError("timeout", "UI Automation timed out.",
+                new { Truncated = true, Count = count });
+        }
+    }
+
+    private object ReadTree()
+#else
+    public object Read()
+#endif
+    {
+#if STAGE4_TEST
+        var windows = ScreenFixture.UiWindows(query);
+#else
         var windows = FindWindows(query.Pid, query.Title);
+#endif
         if (windows.Count == 0)
             throw new DesktopApiError("not_found", "No matching window was found.");
         if (query.Title is not null && windows.Count > 1)
             throw new DesktopApiError("invalid_request", "Several window titles match.", new { Candidates = windows });
 
+#if STAGE4_TEST
+        var roots = ScreenFixture.UiRoots(query, out count, out truncated);
+        report(count);
+#else
         using var automation = new UIA3Automation();
         var walker = automation.TreeWalkerFactory.GetControlViewWalker();
         var roots = new List<UiNode>();
@@ -41,13 +64,27 @@ internal sealed class UiTree(UiQuery query, Action<int> report)
             if (root is not null)
                 roots.Add(root);
         }
+#endif
         var monitor = roots.Count == 0
             ? query.Monitors[0]
             : query.Monitors.First(item => item.Monitor == roots[0].Monitor);
+        var monitors = query.Monitors.Select(item => new { item.Monitor, item.Width, item.Height });
+#if WINCON_V2
+        if (query.Filter is { } filter)
+        {
+            var (returned, matched) = filter.Apply(roots);
+            return new
+            {
+                monitor.Monitor, monitor.Width, monitor.Height, query.LayoutFingerprint,
+                Monitors = monitors, Windows = windows, Elements = roots, Truncated = truncated,
+                Count = returned, MatchedCount = matched, ScannedCount = count
+            };
+        }
+#endif
         return new
         {
             monitor.Monitor, monitor.Width, monitor.Height, query.LayoutFingerprint,
-            Monitors = query.Monitors.Select(item => new { item.Monitor, item.Width, item.Height }),
+            Monitors = monitors,
             Windows = windows,
             Elements = roots,
             Truncated = truncated,

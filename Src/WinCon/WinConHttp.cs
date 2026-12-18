@@ -9,11 +9,8 @@ namespace WinCon;
 
 internal static class WinConHttp
 {
-    public static WebApplication Build(ListenerBinding binding, int port, long started,
-        Serilog.ILogger logger, Func<IPAddress?, bool> allowSource, long bodyLimit,
-        FileEndpoints? fileEndpoints = null, DesktopEndpoints? desktopEndpoints = null,
-        SystemLifecycle? lifecycle = null, MutationHistory? history = null,
-        CommandEndpoints? commandEndpoints = null, AppEndpoints? appEndpoints = null)
+    internal static WebApplication Create(ListenerBinding binding, int port, Serilog.ILogger logger,
+        Func<IPAddress?, bool> allowSource, long bodyLimit, SystemLifecycle? lifecycle)
     {
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
         {
@@ -86,19 +83,12 @@ internal static class WinConHttp
             }
         });
 
-        var capabilities = new List<string> { "health" };
-        if (fileEndpoints is not null)
-            capabilities.AddRange(["file", "file_transfer"]);
-        if (desktopEndpoints is not null)
-            capabilities.AddRange(["screen", "ui", "input"]);
-        if (lifecycle is not null)
-            capabilities.Add("system");
-        if (history is not null)
-            capabilities.Add("requests");
-        if (commandEndpoints is not null)
-            capabilities.AddRange(["command", "job"]);
-        if (appEndpoints is not null)
-            capabilities.Add("app");
+        return app;
+    }
+
+    internal static void MapCommon(WebApplication app, long started, IReadOnlyList<string> capabilities,
+        SystemLifecycle? lifecycle, MutationHistory? history)
+    {
         app.MapGet("/health", () => ApiReply.Success(new
         {
             DeviceName = Environment.MachineName,
@@ -112,6 +102,34 @@ internal static class WinConHttp
             Shells = WindowsSession.GetShells(),
             LastRestart = lifecycle?.LastRestart
         }));
+        if (history is not null)
+            RequestHistoryEndpoints.Map(app, history);
+        lifecycle?.Map(app);
+        app.MapFallback((HttpContext context) => ApiReply.Failure(context, "not_found", "Endpoint was not found."));
+    }
+
+#if !WINCON_V2
+    public static WebApplication Build(ListenerBinding binding, int port, long started,
+        Serilog.ILogger logger, Func<IPAddress?, bool> allowSource, long bodyLimit,
+        FileEndpoints? fileEndpoints = null, DesktopEndpoints? desktopEndpoints = null,
+        SystemLifecycle? lifecycle = null, MutationHistory? history = null,
+        CommandEndpoints? commandEndpoints = null, AppEndpoints? appEndpoints = null)
+    {
+        var app = Create(binding, port, logger, allowSource, bodyLimit, lifecycle);
+        var capabilities = new List<string> { "health" };
+        if (fileEndpoints is not null)
+            capabilities.AddRange(["file", "file_transfer"]);
+        if (desktopEndpoints is not null)
+            capabilities.AddRange(["screen", "ui", "input"]);
+        if (lifecycle is not null)
+            capabilities.Add("system");
+        if (history is not null)
+            capabilities.Add("requests");
+        if (commandEndpoints is not null)
+            capabilities.AddRange(["command", "job"]);
+        if (appEndpoints is not null)
+            capabilities.Add("app");
+        MapCommon(app, started, capabilities, lifecycle, history);
         if (commandEndpoints is null && appEndpoints is null)
             ReservedCommandEndpoints.Map(app);
         else
@@ -119,23 +137,19 @@ internal static class WinConHttp
             commandEndpoints?.Map(app);
             appEndpoints?.Map(app);
         }
-        if (history is not null)
-            RequestHistoryEndpoints.Map(app, history);
         fileEndpoints?.Map(app);
         desktopEndpoints?.Map(app);
-        lifecycle?.Map(app);
-        app.MapFallback((HttpContext context) => ApiReply.Failure(context, "not_found", "Endpoint was not found."));
         return app;
     }
+#endif
 
     private static bool AcceptsBody(HttpContext context)
     {
-        if (context.Features.Get<IHttpRequestBodyDetectionFeature>()?.CanHaveBody != true)
-            return true;
-
         var request = context.Request;
         var upload = HttpMethods.IsPost(request.Method) &&
             string.Equals(request.Path.Value?.TrimEnd('/'), "/file/upload", StringComparison.OrdinalIgnoreCase);
+        if (!upload && context.Features.Get<IHttpRequestBodyDetectionFeature>()?.CanHaveBody != true)
+            return true;
         var required = upload ? "application/octet-stream" : "application/json";
         return MediaTypeHeaderValue.TryParse(request.ContentType, out var mediaType) &&
             mediaType.MediaType.Equals(required, StringComparison.OrdinalIgnoreCase);

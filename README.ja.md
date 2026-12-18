@@ -1,4 +1,15 @@
-# WinCon V1
+# WinCon V2 開発ブランチ
+
+> [!IMPORTANT]
+> [段階9の統合試験](Docs/V2段階8仕様案.md)用です。V1の起動・接続管理・HTTP処理を引き継ぎ、同じWinConにV2の機能を組み込んでいます。別のV1プロセスへの接続は不要です。任意コマンドとそのジョブ、アプリの起動・強制終了は統合していません。
+>
+> PowerShell 7.4 以降で `Build-WinCon.ps1` を実行すると、開発版を `Bin-V2/Bin` に出力します。確認用ポートは18767、設定・ログ・データ・一時領域は `Bin-V2`、測定結果とビルド中間ファイルは `Work-V2` 内です。配布構成の試験は [Test-ReleaseLayout.ps1](Tests/V2/Test-ReleaseLayout.ps1) を使います。通常の配布構成に段階指定や模擬画面は含めません。
+>
+> アプリ操作・[使用率](Docs/V2段階3仕様.md)・[画面](Docs/V2段階4仕様.md)・[入力](Docs/V2段階5仕様.md)・起動の対応範囲・ファイルと7-Zip
+>
+> 以下の V1 導入手順と `Install-WinCon.ps1` はこの検証版に使用しないでください。
+
+## WinCon V1
 
 [English README](README.md)
 

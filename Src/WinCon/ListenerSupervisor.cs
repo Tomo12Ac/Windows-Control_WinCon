@@ -1,4 +1,5 @@
 using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using System.Threading.Channels;
 
 namespace WinCon;
@@ -27,8 +28,11 @@ internal sealed class ListenerSupervisor(
             activeBinding = binding;
             log(true, null);
         }
-        catch (IOException)
+        catch (Exception error) when (error is IOException or
+            SocketException { SocketErrorCode: SocketError.AddressNotAvailable or SocketError.NetworkDown or
+                SocketError.NetworkUnreachable or SocketError.NetworkReset or SocketError.AddressAlreadyInUse })
         {
+            // The adapter can change between discovery and the actual bind.
             log(false, "Could not bind the Tailscale address.");
         }
     }

@@ -3,6 +3,12 @@
 /Data/
 /Logs/
 /Config/WinCon.json
+/Config/WinCon.V2.json
 **/bin/
 **/obj/
 /Private/
+/NON_MUSE_LOG.md
+/Work-V2/
+/Bin-V2/
+# Internal development notes. Already tracked documents remain tracked.
+/Docs/*.md

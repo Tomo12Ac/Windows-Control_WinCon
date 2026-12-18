@@ -7,7 +7,9 @@ internal sealed class UiWorker : IAsyncDisposable
 {
     private static readonly JsonSerializerOptions Protocol = new()
     {
-        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower
+        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+        // A UI level adds both a node and a children array, plus the protocol envelope.
+        MaxDepth = 128
     };
     private Process? process;
     private bool replacing;
@@ -33,7 +35,7 @@ internal sealed class UiWorker : IAsyncDisposable
                 var line = await worker.StandardOutput.ReadLineAsync(limit.Token);
                 if (line is null)
                     throw new IOException("The UI worker ended before sending a result.");
-                using var frame = JsonDocument.Parse(line);
+                using var frame = JsonDocument.Parse(line, new JsonDocumentOptions { MaxDepth = Protocol.MaxDepth });
                 var root = frame.RootElement;
                 if (root.TryGetProperty("count", out var progress))
                     count = progress.GetInt32();

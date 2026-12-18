@@ -8,7 +8,7 @@ internal sealed record InputRequest(string? Op, int? Monitor, int? Width, int? H
     int? X, int? Y, int? ToX, int? ToY, string? Button, int? Count, int? IntervalMs, int? Delta,
     string[]? Keys, string? Text, string? Mode, string? ClientRequestId);
 
-internal static class DesktopInput
+internal static partial class DesktopInput
 {
     private const uint KeyUp = 2;
     private const uint Unicode = 4;
@@ -18,8 +18,25 @@ internal static class DesktopInput
 
     public static async Task ExecuteAsync(InputRequest request, Func<DisplayLayout> layoutProvider, CancellationToken cancel)
     {
-        var op = request.Op switch { "tap" => "click", "swipe" => "drag", _ => request.Op };
         using var sender = new Sender();
+        await ExecuteCoreAsync(request, layoutProvider, cancel, sender);
+    }
+
+    private interface IInputSender
+    {
+        void MoveTo(Point point);
+        void WheelEvent(Input input);
+        void Press(Input down, Input up);
+        void Release();
+        void Chord(Input[] events);
+        void Type(Input[] events);
+        Task ClipboardAsync(string text, CancellationToken cancel);
+    }
+
+    private static async Task ExecuteCoreAsync(InputRequest request, Func<DisplayLayout> layoutProvider,
+        CancellationToken cancel, IInputSender sender)
+    {
+        var op = request.Op switch { "tap" => "click", "swipe" => "drag", _ => request.Op };
         if (op is "move" or "click" or "drag" or "scroll")
         {
             var layout = layoutProvider();
@@ -28,7 +45,7 @@ internal static class DesktopInput
             {
                 var target = Map(layout, request, request.ToX, request.ToY);
                 var button = ResolveMouseButton(request.Button);
-                Move(point);
+                sender.MoveTo(point);
                 await Task.Delay(TimeSpan.FromMilliseconds(32), cancel);
                 VerifyLayout(layout, layoutProvider);
                 sender.Press(Mouse(button.Down), Mouse(button.Up));
@@ -37,7 +54,7 @@ internal static class DesktopInput
                 {
                     await Task.Delay(TimeSpan.FromMilliseconds(16), cancel);
                     VerifyLayout(layout, layoutProvider);
-                    Move(new Point(point.X + (int)(((long)target.X - point.X) * step / steps),
+                    sender.MoveTo(new Point(point.X + (int)(((long)target.X - point.X) * step / steps),
                         point.Y + (int)(((long)target.Y - point.Y) * step / steps)));
                 }
                 await Task.Delay(TimeSpan.FromMilliseconds(16), cancel);
@@ -50,7 +67,7 @@ internal static class DesktopInput
                 var interval = request.IntervalMs ?? 0;
                 if (count < 1 || interval < 0)
                     throw new DesktopApiError("invalid_request", "Invalid click count or interval.");
-                Move(point);
+                sender.MoveTo(point);
                 for (var click = 0; click < count; click++)
                 {
                     cancel.ThrowIfCancellationRequested();
@@ -65,12 +82,12 @@ internal static class DesktopInput
             {
                 if (request.Delta is null or 0)
                     throw new DesktopApiError("invalid_request", "A nonzero scroll delta is required.");
-                Move(point);
-                Send(Mouse(Wheel, unchecked((uint)request.Delta.Value)));
+                sender.MoveTo(point);
+                sender.WheelEvent(Mouse(Wheel, unchecked((uint)request.Delta.Value)));
             }
             else
             {
-                Move(point);
+                sender.MoveTo(point);
             }
             return;
         }
@@ -87,7 +104,7 @@ internal static class DesktopInput
                     Type(sender, request.Text, cancel);
                 else if (request.Mode == "clipboard")
                 {
-                    await SetClipboardAsync(request.Text, cancel);
+                    await sender.ClipboardAsync(request.Text, cancel);
                     SendKeys(sender, ["Ctrl", "V"], cancel);
                 }
                 else
@@ -140,14 +157,19 @@ internal static class DesktopInput
         _ => throw new DesktopApiError("invalid_request", "Unknown mouse button.")
     };
 
-    private static void SendKeys(Sender sender, string[]? names, CancellationToken cancel)
+    private static ushort[] ResolveKeys(string[]? names)
     {
         if (names is null || names.Length == 0)
             throw new DesktopApiError("invalid_request", "keys must contain at least one key.");
         var keys = names.Select(ParseKey).ToArray();
         if (keys.Distinct().Count() != keys.Length)
             throw new DesktopApiError("invalid_request", "A key occurs more than once.");
+        return keys;
+    }
 
+    private static void SendKeys(IInputSender sender, string[]? names, CancellationToken cancel)
+    {
+        var keys = ResolveKeys(names);
         cancel.ThrowIfCancellationRequested();
         var events = new Input[keys.Length * 2];
         for (var index = 0; index < keys.Length; index++)
@@ -185,7 +207,7 @@ internal static class DesktopInput
         key is 0x21 or 0x22 or 0x23 or 0x24 or 0x25 or 0x26 or 0x27 or 0x28 or 0x2c or
             0x2d or 0x2e or 0x5b or 0x5c or 0x6f or 0x90 or 0xa3 or 0xa5;
 
-    private static void Type(Sender sender, string text, CancellationToken cancel)
+    private static void Type(IInputSender sender, string text, CancellationToken cancel)
     {
         var normalized = text.Replace("\r\n", "\r", StringComparison.Ordinal);
         for (var offset = 0; offset < normalized.Length;)
@@ -257,8 +279,11 @@ internal static class DesktopInput
             throw new DesktopApiError("internal", "Windows did not accept the input event.");
     }
 
-    private sealed class Sender : IDisposable
+    private sealed class Sender : IInputSender, IDisposable
     {
+        public void MoveTo(Point point) => Move(point);
+        public void WheelEvent(Input input) => Send(input);
+        public Task ClipboardAsync(string text, CancellationToken cancel) => SetClipboardAsync(text, cancel);
         private readonly Stack<Input> held = new();
         public void Press(Input down, Input up)
         {

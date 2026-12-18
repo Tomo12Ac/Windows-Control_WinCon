@@ -19,7 +19,11 @@ internal sealed class FilePath
         IsDirectory = isDirectory;
     }
 
-    public static FilePath Resolve(string path, string baseDirectory)
+    public static FilePath Resolve(string path, string baseDirectory) =>
+        ResolveWithInfo(path, baseDirectory, out _);
+
+    // The handle used to resolve the path already supplies size, attributes and write time.
+    internal static FilePath ResolveWithInfo(string path, string baseDirectory, out FileInformation info)
     {
         var requested = Normalize(path, baseDirectory);
         var candidate = requested;
@@ -32,7 +36,7 @@ internal sealed class FilePath
             {
                 if (GetFileType(handle) != 1)
                     throw new ArgumentException("Expected a file or directory path.");
-                if (!GetFileInformationByHandle(handle, out var info))
+                if (!GetFileInformationByHandle(handle, out info))
                     throw LastIoError("Could not inspect the file.");
 
                 var directory = (info.Attributes & FileAttributes.Directory) != 0;
@@ -43,6 +47,7 @@ internal sealed class FilePath
                     throw new DirectoryNotFoundException("A path component is not a directory.");
                 foreach (var part in remaining)
                     resolved = Path.Combine(resolved, part);
+                info = default; // The open handle was for an ancestor, not the missing entry.
                 return new FilePath(requested, resolved, false, false);
             }
 
@@ -183,7 +188,7 @@ internal sealed class FilePath
         new(message, unchecked((int)(0x80070000u | (uint)error)));
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct FileInformation
+    internal struct FileInformation
     {
         public FileAttributes Attributes;
         public System.Runtime.InteropServices.ComTypes.FILETIME CreationTime;
@@ -195,6 +200,10 @@ internal sealed class FilePath
         public uint Links;
         public uint FileIndexHigh;
         public uint FileIndexLow;
+
+        public readonly long Length => ((long)SizeHigh << 32) | SizeLow;
+        public readonly DateTime ModifiedUtc => DateTime.FromFileTimeUtc(
+            ((long)LastWriteTime.dwHighDateTime << 32) | (uint)LastWriteTime.dwLowDateTime);
     }
 
     [DllImport("Kernel32.dll", EntryPoint = "CreateFileW", CharSet = CharSet.Unicode, SetLastError = true)]

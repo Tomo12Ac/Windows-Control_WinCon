@@ -5,6 +5,11 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using WinCon;
 
+if (args is ["--listener-checks"])
+{
+    await VerifyRebindAsync();
+    return 0;
+}
 if (args is ["--worker-parent-fixture"])
 {
     await Task.Delay(Timeout.InfiniteTimeSpan);
@@ -84,14 +89,14 @@ static async Task VerifyRebindAsync()
     ListenerBinding? candidate = null;
     var bound = new List<ListenerBinding>();
     var closed = new List<ListenerBinding>();
-    var failToBind = false;
+    Exception? bindError = null;
+    int failures = 0;
     await using var supervisor = new ListenerSupervisor(_ => Task.FromResult(candidate), (binding, _) =>
     {
-        if (failToBind)
-            throw new IOException();
+        if (bindError != null) throw bindError;
         bound.Add(binding);
         return Task.FromResult<IAsyncDisposable>(new TestListener(() => closed.Add(binding)));
-    }, (_, _) => { });
+    }, (ok, _) => { if (!ok) failures++; });
 
     var first = new ListenerBinding(IPAddress.Parse("100.64.1.1"), "win.test.ts.net", "A");
     var second = new ListenerBinding(IPAddress.Parse("100.64.1.2"), "win.test.ts.net", "B");
@@ -104,9 +109,12 @@ static async Task VerifyRebindAsync()
     await supervisor.RefreshAsync(default);
     Check(bound.Count == 0, "bound before an address was available");
     candidate = first;
-    failToBind = true;
+    bindError = new IOException();
     await supervisor.RefreshAsync(default);
-    failToBind = false;
+    bindError = new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.AddressNotAvailable);
+    await supervisor.RefreshAsync(default);
+    Check(failures == 2 && bound.Count == 0, "transient bind errors were not retried");
+    bindError = null;
     await supervisor.RefreshAsync(default);
     await supervisor.RefreshAsync(default);
     Check(bound.SequenceEqual([first]), "listener did not retry binding or duplicated the binding");
@@ -121,7 +129,7 @@ static async Task VerifyRebindAsync()
     await supervisor.RefreshAsync(default);
     Check(bound.SequenceEqual([first, first, second, candidate]), "address or DNS changes did not rebind");
     Check(closed.SequenceEqual([first, first, second]), "old listener was not released");
-    Console.WriteLine("PASS isolated discovery: no address, bind retry, address loss and return, address and DNS changes");
+    Console.WriteLine("PASS isolated discovery: no address, IO and socket bind retries, address loss and return, address and DNS changes");
 }
 
 static async Task VerifyHttpAsync(string directory)

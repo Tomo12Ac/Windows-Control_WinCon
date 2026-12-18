@@ -5,9 +5,13 @@ namespace WinCon;
 
 internal static class ReservedCommandEndpoints
 {
+    // The integrated host already owns /app and file jobs. Register only the reserved route.
+    public static void MapCommand(IEndpointRouteBuilder endpoints) =>
+        endpoints.MapPost("/command", (Delegate)ValidateJsonAsync);
+
     public static void Map(IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapPost("/command", (Delegate)ValidateJsonAsync);
+        MapCommand(endpoints);
         endpoints.MapPost("/app", (Delegate)ValidateJsonAsync);
         endpoints.MapGet("/job", (HttpContext context) => Unavailable(context));
         endpoints.MapGet("/job/{id}", (HttpContext context) => Unavailable(context));
@@ -38,5 +42,5 @@ internal static class ReservedCommandEndpoints
     }
 
     private static IResult Unavailable(HttpContext context) =>
-        ApiReply.Failure(context, "not_supported", "This endpoint is not implemented.");
+        ApiReply.Unsupported(context, "This endpoint is not implemented.");
 }

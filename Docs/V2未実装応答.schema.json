@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "WinCon V2 未実装の通知とその失敗記録",
+  "description": "通常時の501応答と、元の操作が未実装だったことを示す200の記録だけを識別する。いずれも実行成功を表さない。",
+  "type": "object",
+  "oneOf": [
+    {
+      "title": "HTTP 501 未実装",
+      "required": ["ok", "error"],
+      "additionalProperties": false,
+      "properties": {
+        "ok": { "const": false },
+        "error": {
+          "type": "object",
+          "required": ["code", "message", "retryable"],
+          "additionalProperties": false,
+          "properties": {
+            "code": { "const": "not_supported" },
+            "message": { "type": "string", "minLength": 1 },
+            "retryable": { "const": false }
+          }
+        }
+      }
+    },
+    {
+      "title": "HTTP 200 失敗記録の照会または再送",
+      "required": ["ok", "data"],
+      "additionalProperties": false,
+      "properties": {
+        "ok": { "const": true },
+        "data": {
+          "type": "object",
+          "required": ["client_request_id", "endpoint", "started_at", "state", "error_code"],
+          "additionalProperties": false,
+          "properties": {
+            "client_request_id": { "type": "string", "minLength": 1, "pattern": "\\S" },
+            "endpoint": { "const": "/app" },
+            "started_at": { "type": "string", "format": "date-time" },
+            "state": { "const": "failed" },
+            "error_code": { "const": "not_supported" }
+          }
+        }
+      }
+    }
+  ]
+}

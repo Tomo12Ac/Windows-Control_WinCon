@@ -52,8 +52,14 @@ internal sealed class MutationHistory(int capacity, TimeSpan retention, TimeProv
     }
 
     public (MutationRecord? Existing, MutationTicket? Ticket, bool FingerprintMismatch) Begin(
-        string id, string endpoint, string? fingerprint = null)
+        string id, string endpoint, string? fingerprint = null) =>
+        Begin(id, endpoint, fingerprint, true, out _);
+
+    // Take a consistent snapshot of both the state and any fully received upload body.
+    public (MutationRecord? Existing, MutationTicket? Ticket, bool FingerprintMismatch) Begin(
+        string id, string endpoint, string? fingerprint, bool canStart, out string? uploadDigest)
     {
+        uploadDigest = null;
         lock (gate)
         {
             var now = time.GetUtcNow();
@@ -61,12 +67,18 @@ internal sealed class MutationHistory(int capacity, TimeSpan retention, TimeProv
 
             if (entries.TryGetValue(id, out var entry))
             {
-                if (!string.Equals(entry.Fingerprint, fingerprint, StringComparison.Ordinal) ||
-                    (fingerprint is not null && !string.Equals(entry.Record.Endpoint, endpoint, StringComparison.Ordinal)))
+                bool differentEndpoint = !string.Equals(entry.Record.Endpoint, endpoint, StringComparison.Ordinal);
+#if !WINCON_V2
+                // The original V1 store allowed an unkeyed record to be reused across endpoints.
+                differentEndpoint &= fingerprint is not null;
+#endif
+                if (differentEndpoint || !string.Equals(entry.Fingerprint, fingerprint, StringComparison.Ordinal))
                     return (null, null, true);
+                uploadDigest = entry.UploadDigest;
                 return (entry.Record, null, false);
             }
 
+            if (!canStart) return (null, null, false);
             if (entries.Count >= capacity)
             {
                 var completed = entries.Values.Where(entry => entry.Completed is not null)
@@ -104,12 +116,17 @@ internal sealed class MutationHistory(int capacity, TimeSpan retention, TimeProv
     internal sealed class MutationTicket(MutationHistory owner, Entry entry)
     {
         public void Start() => owner.SetState(entry, "running", null);
+        public void ReceivedUpload(string digest)
+        {
+            lock (owner.gate) entry.UploadDigest = digest;
+        }
         public void Complete(string? error) => owner.SetState(entry, error is null ? "done" : "failed", error);
     }
 
     internal sealed class Entry(MutationRecord record, string? fingerprint)
     {
         public string? Fingerprint { get; } = fingerprint;
+        public string? UploadDigest { get; set; }
         public MutationRecord Record { get; set; } = record;
         public DateTimeOffset? Completed { get; set; }
     }

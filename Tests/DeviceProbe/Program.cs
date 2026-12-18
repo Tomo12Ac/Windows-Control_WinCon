@@ -9,6 +9,32 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if (args is ["--stall-target", var stallTitle] && Console.IsInputRedirected)
+        {
+            Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+            TargetFixture.RunStall(stallTitle);
+            return 0;
+        }
+        if (args is ["--limits-target", var limitsTitle] && Console.IsInputRedirected)
+        {
+            Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+            TargetFixture.RunLimits(limitsTitle);
+            return 0;
+        }
+        if (args is ["--feedback-target", var caption, ..] && Console.IsInputRedirected)
+        {
+            Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+            Screen? selected = null;
+            if (args.Length != 2)
+            {
+                if (args.Length != 4 || !int.TryParse(args[2], out int x) || !int.TryParse(args[3], out int y))
+                    return 2;
+                selected = Screen.AllScreens.SingleOrDefault(s => s.Bounds.Location == new Point(x, y));
+                if (selected == null) return 2;
+            }
+            TargetFixture.Run(null, caption, selected);
+            return 0;
+        }
         if (args is ["--target", var statePath, var title])
         {
             Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);

@@ -73,12 +73,16 @@ internal sealed class DisplayLayout
     public static byte[] Capture(DisplayMonitor monitor)
     {
         using var image = new Bitmap(monitor.Width, monitor.Height, PixelFormat.Format32bppArgb);
-        using var graphics = Graphics.FromImage(image);
-        graphics.CopyFromScreen(monitor.X, monitor.Y, 0, 0, new Size(monitor.Width, monitor.Height),
-            CopyPixelOperation.SourceCopy);
+        CopyPixels(monitor, image);
         using var output = new MemoryStream();
         image.Save(output, ImageFormat.Png);
         return output.ToArray();
+    }
+
+    public static void CopyPixels(DisplayMonitor region, Bitmap image)
+    {
+        using var graphics = Graphics.FromImage(image);
+        graphics.CopyFromScreen(region.X, region.Y, 0, 0, region.Bounds.Size, CopyPixelOperation.SourceCopy);
     }
 
     private static uint ReadDpi(Rectangle bounds)
