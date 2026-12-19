@@ -1,8 +1,50 @@
-# WinCon V2（統合試験中）
+# WinCon V2.1（開発版）
 
 > [!IMPORTANT]
-> 現在、段階9の統合試験を進めています。WinCon V2はV1の起動・接続管理・HTTP処理を引き継ぎ、1つのアプリとして動作します。V1を別に起動する必要はありません。2026年12月17日に、任意コマンドの実行とジョブ管理、アプリの起動、起動済みの窓の前面化、アプリの強制終了を統合しました。最終確認はまだ完了していません。
->
+> V2.0.0 を土台に、通知とローカル表示を追加します。本番のV2.0.0には以下の新機能はありません。APIの版は1のままです。
+
+## Windowsへの通知
+
+`/health` の `capabilities` に `notice` があるとき、`POST /notice` に `application/json` で送ります。
+
+```json
+{"title":"処理完了","body":"3件の処理が終わりました。","mode":"popup","duration_seconds":10,"client_request_id":"notice-001"}
+```
+
+| mode | 動作 | タイトル・本文の上限（UTF-16コード単位） |
+|---|---|---|
+| `windows`（省略時） | Windows標準の通知。表示の有無・時間はOS設定に従い、秒数は指定できません。 | 63・255 |
+| `popup` | メイン画面の中央に小窓を出し、作業中の入力先を維持します。標準10秒、0で手動閉じ、最大86,400秒です。 | 256・8,192 |
+
+タイトルと本文は空にできません。200の `accepted` は受付を示し、既読は保証しません。上限超過・無効な形式は400、別の小窓が開いている場合の小窓要求は409、ロック・切断中は423です。任意の `client_request_id` は128文字まで。履歴保持中の同一要求の再送は記録を返し、二重表示しません。同じIDで内容を変えると400です。自動通知は行いません。
+
+標準通知の初回に、現在のユーザーの `HKCU\Software\Classes\AppUserModelId\WinCon.Desktop` に表示名と通知用の識別子を登録します。通知からプログラムを起動する設定はありません。Windowsが通知を無効と報告した場合は501です。再送する場合は最初から同じIDを使ってください。IDを省くと再送ごとに別の通知になります。長文を読む時間が必要なら、小窓の秒数を0にします。
+
+V2.0.0に戻す場合は、更新前に保管した `Config/WinCon.V2.json` も一緒に戻してください。V2.0.0は新しい `display_language` 項目を読み込めません。
+
+## 書庫のパスワードをPCで入力する
+
+`archive_password_prompt` が機能一覧にある場合、`POST /file` の `compress` または `extract` で `password_prompt: true` を指定できます。`password` との併用はできません。圧縮時は7zかZIPを選び、`encryption` を `aes256` にします。通常の要求と同じジョブ番号で進行を確認できます。
+
+入力待ちもジョブの実行時間に含みます。入力前に処理元・保存先を確認してください。入力を取り消すと `cancelled`、PCがロック中なら `locked`、別の入力窓か小窓が開いていれば `busy` となります。入力値はそのジョブだけで使い、応答・履歴・ログには含めません。処理中の7-Zip起動引数には含まれます。保管庫への保存は行いません。
+
+## 不足ツールを確認する
+
+PCで `WinCon.exe --tools` を起動します。この画面はサーバーを起動しません。導入ファイルの有無を調べます。Tailscaleのログイン状態やネットワーク疎通は確認対象外です。
+
+- Tailscaleがない場合は[公式ページ](https://tailscale.com/download/windows)を案内します。
+- 7-Zipが未導入のWindows x64に限り、確認画面で承認すると[公式配布元](https://www.7-zip.org/download.html)の26.06を `Data/Downloads` へ保存します。[公開マニフェスト](https://github.com/microsoft/winget-pkgs/blob/master/manifests/7/7zip/7zip/26.06/7zip.7zip.installer.yaml)とSHA-256が一致するか確認し、既存ファイルは上書きしません。インストール・更新・同梱は行いません。[7-Zipのライセンス](https://www.7-zip.org/license.txt)も参照できます。
+- 指定パスの不一致、古い版、部品不足などの場合は公式ページを案内します。設定がある場合は `seven_zip_path` も確認してください。
+
+## 表示言語
+
+`Config/WinCon.V2.json` の `display_language` を省略するか `auto` にすると、Windowsが日本語なら日本語、それ以外なら英語です。`Japanese`、`English` または `Bin/Languages` に追加したUTF-8のJSONの拡張子を除くファイル名で指定できます。番号と文の対応は同梱の言語ファイルを参照してください。未翻訳の番号や読み込みエラーは内蔵英語で補います。再起動で反映します。通知のタイトル・本文と既存APIの応答は翻訳しません。
+
+## 開発時の確認
+
+PowerShell 7.5 以降で [Test-V21.ps1](Tests/V2.1/Test-V21.ps1) を実行すると、確認用ビルドを作り、通信待ち受けや通知の表示をせずに検証します。`-CheckDialog` は試験用の書庫入力窓を開いて入力せずに中止し、`-ShowNotices` はWindows標準通知と中央の小窓を各1件表示します。
+
+> [!NOTE]
 > PowerShell 7.4 以降で `Build-WinCon.ps1` を実行すると、開発版を `Bin-V2/Bin` に出力します。確認用ポートは18767、設定・ログ・データ・一時領域は `Bin-V2`、測定結果とビルド中間ファイルは `Work-V2` 内です。配布構成の試験は [Test-ReleaseLayout.ps1](Tests/V2/Test-ReleaseLayout.ps1) を使います。通常の配布構成に段階指定や模擬画面は含めません。
 >
 > 試験対象は、アプリの操作と起動、プロセスの使用率、画面取得、入力、ファイル操作、7-Zipによる圧縮・展開です。

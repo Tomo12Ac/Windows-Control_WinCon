@@ -2,7 +2,7 @@
   <PropertyGroup>
     <TargetFramework>net10.0-windows</TargetFramework>
     <AssemblyName>WinCon</AssemblyName>
-    <Version>2.0.0</Version>
+    <Version>2.1.0</Version>
     <OutputType>WinExe</OutputType>
     <WinConValidation Condition="'$(Stage3Tests)' == 'true' or '$(Stage4Tests)' == 'true'">true</WinConValidation>
     <OutputType Condition="'$(WinConValidation)' == 'true'">Exe</OutputType>
@@ -17,9 +17,11 @@
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.WindowsDesktop.App.WindowsForms" />
+    <Content Include="Languages/*.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <EmbeddedResource Include="Languages/English.json" LogicalName="WinCon.English.json" />
     <Compile Include="../WinCon/Program.cs;../WinCon/WinConHttp.cs;../WinCon/ListenerSupervisor.cs;../WinCon/WindowsResumeNotification.cs" />
     <Compile Remove="DevelopmentLayout.cs" Condition="'$(WinConValidation)' != 'true'" />
-    <Compile Include="../../Tests/V2/ValidationHost.cs" Condition="'$(WinConValidation)' == 'true'" />
+    <Compile Include="../../Tests/V2/ValidationHost.cs;../../Tests/V2.1/V21Checks.cs" Condition="'$(WinConValidation)' == 'true'" />
     <Compile Include="../WinCon/DisplayLayout.cs" />
     <Compile Include="../WinCon/FilePath.cs;../WinCon/FileOperationGate.cs;../WinCon/FileTransfer.cs;../WinCon/WinConFileSystem.cs" />
     <Compile Include="../WinCon/DesktopInput.cs" />

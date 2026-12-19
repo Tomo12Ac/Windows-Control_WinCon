@@ -1,8 +1,44 @@
-# WinCon V2 (integration testing)
+# WinCon V2.1 (development)
 
 > [!IMPORTANT]
-> Stage 9 integration tests are in progress. WinCon V2 builds on V1's startup, listener and HTTP handling in a single application. No separate V1 server is required. Command execution, command jobs, app launch, launch-or-focus and forced app termination were integrated on 2026-12-17. Final verification is pending.
->
+> This branch builds on V2.0.0. The additions below require the new build. The API version stays at 1.
+
+## Desktop notifications
+
+Check for `notice` in `/health` capabilities. Send JSON to `POST /notice` with content type `application/json`.
+
+```json
+{"title":"Finished","body":"Processed three items.","mode":"popup","duration_seconds":10,"client_request_id":"notice-001"}
+```
+
+| Mode | Behavior | Title / body limit in UTF-16 code units |
+|---|---|---|
+| `windows` (default) | Windows controls visibility and timing. Omit the duration. | 63 / 255 |
+| `popup` | Non-activating window centered on the primary display. Defaults to 10 seconds. Use 0 for manual dismissal or up to 86,400 seconds. | 256 / 8,192 |
+
+Supply a nonblank title and body. HTTP 200 with `accepted` confirms submission. It cannot confirm that someone read the message. Invalid or oversized requests return 400, a conflicting popup returns 409, and a locked or disconnected session returns 423. An optional `client_request_id` (up to 128 characters) allows a retry to return the existing receipt while retained. Reusing it with different content returns 400. No automatic notifications are sent.
+
+The first Windows notification registers a display name and a notification identifier under `HKCU\Software\Classes\AppUserModelId\WinCon.Desktop` for the current user. It registers no executable or click action. Disabled notifications return 501 when reported by Windows. Reuse the same ID from the first attempt to avoid duplicate notifications. Use duration 0 for long popup messages.
+
+When rolling back, restore the original `Config/WinCon.V2.json` with the V2.0.0 binaries. The old reader rejects the new `display_language` field.
+
+## Local archive password
+
+When `archive_password_prompt` is available, send `password_prompt: true` instead of `password` for a `compress` or `extract` job on `POST /file`. For compression use 7z or ZIP with `encryption` set to `aes256`. The job waits on the PC, within the existing job deadline. Check the source and destination before entering a value. Dismissing the prompt cancels the job. A locked desktop or conflicting dialog can cause a job error (`locked` or `busy`). The password is used for that job only. It is omitted from responses, receipts and logs, but can be visible in the 7-Zip process arguments.
+
+## Local tool check
+
+Run `WinCon.exe --tools` locally to check the installation files without starting a server. This does not test connectivity or sign-in. Missing Tailscale links to the [official download page](https://tailscale.com/download/windows). When 7-Zip is absent on Windows x64, confirm locally to download 26.06 from the [official source](https://www.7-zip.org/download.html) to `Data/Downloads`. WinCon checks the [published SHA-256](https://github.com/microsoft/winget-pkgs/blob/master/manifests/7/7zip/7zip/26.06/7zip.7zip.installer.yaml) and preserves existing files. No installer is bundled, launched or updated. Check `seven_zip_path` and the official page for an incomplete or outdated installation. See the [7-Zip license](https://www.7-zip.org/license.txt).
+
+## Display language
+
+Set `display_language` in `Config/WinCon.V2.json` to `Japanese`, `English`, or the stem of a UTF-8 JSON file in `Bin/Languages`. The default `auto` selects Japanese on Japanese Windows and English otherwise. Use the numeric keys in the supplied files for translations. Missing strings or unreadable packs fall back to embedded English. Restart to apply changes. The supplied title and body and existing API responses are unchanged.
+
+## Development checks
+
+Run [Test-V21.ps1](Tests/V2.1/Test-V21.ps1) with PowerShell 7.5 or later to build the validation host and check it without a listener or visible notifications. Add `-CheckDialog` to open and cancel a sample archive prompt without entering a password, or `-ShowNotices` to display one Windows notification and one centered popup.
+
+> [!NOTE]
 > With PowerShell 7.4 or later, `Build-WinCon.ps1` builds a validation host in `Bin-V2/Bin` for port 18767. Settings, logs, data and temporary files live under `Bin-V2`. Measurements and build intermediates live under `Work-V2`. [Test-ReleaseLayout.ps1](Tests/V2/Test-ReleaseLayout.ps1) checks the standalone package without stage flags or synthetic screen fixtures.
 >
 > The tests cover app controls and launch behavior, process resource usage, screen capture, input, file operations and 7-Zip archives.

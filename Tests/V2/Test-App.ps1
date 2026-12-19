@@ -158,7 +158,8 @@ try {
     $health = Get-TestData '/health'
     if ($Integrated) {
         Assert-Test ('ui' -in $health.capabilities -and 'input' -in $health.capabilities -and
-            'system' -in $health.capabilities -and $health.version -eq '2.0.0') 'Missing integrated endpoints'
+            'system' -in $health.capabilities -and 'notice' -in $health.capabilities -and
+            'archive_password_prompt' -in $health.capabilities -and $health.version -eq '2.1.0') 'Missing integrated endpoints'
     }
     $expectedState = $health.session_state -eq 'ready' -or ($SessionCheck -and $health.session_state -eq $SessionCheck)
     Assert-Test ($expectedState -and 'app' -in $health.capabilities -and 'requests' -in $health.capabilities) "Test desktop is $($health.session_state)"

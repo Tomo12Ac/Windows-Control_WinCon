@@ -11,6 +11,10 @@ internal sealed class ValidationHost(int stage, int[]? targets, bool successor =
     public static ValidationHost Parse(string[] args, RestartResult? restarted)
     {
         static ValidationHost Exit(int code) => new(0, null) { ExitCode = code };
+        if (args is ["--v21-checks"]) return Exit(V21Checks.RunAsync().GetAwaiter().GetResult());
+        if (args is ["--v21-prompt-check"]) return Exit(V21Checks.CancelDialogAsync().GetAwaiter().GetResult());
+        if (args is ["--v21-visible"] or ["--v21-windows"])
+            return Exit(V21Checks.VisibleAsync(args[0] == "--v21-windows").GetAwaiter().GetResult());
 
 #if STAGE3_TEST
         if (args is ["--process-checks"]) return Exit(ProcessChecks.Run());

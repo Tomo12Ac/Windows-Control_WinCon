@@ -30,7 +30,7 @@ foreach ($file in $Csv) {
         $complete = 'host_mode' -in $w.PSObject.Properties.Name
         if ($complete -and ($w.host_mode -cne '--stage9' -or $w.dll_sha256 -notmatch '^[0-9a-f]{64}$' -or
             [int]$w.full_requests -ne 32 -or $w.app_error -cne 'busy' -or $w.screen_error -cne 'busy' -or
-            $w.health_version -cne '2.0.0' -or $w.short_error -cne 'timeout' -or [int]$w.exits -ne 31)) {
+            $w.health_version -cne '2.1.0' -or $w.short_error -cne 'timeout' -or [int]$w.exits -ne 31)) {
             throw "Incomplete waiting or recovery checks: $file"
         }
         [pscustomobject]@{name='waits'; requests=[int]$w.requests; elapsed_ms=[double]$w.elapsed_ms

@@ -21,7 +21,7 @@ function Wait-NewHost([string]$Id,[int]$Old) {
             Confirm-Owner $next[0]
             $health = (Get-FileReply '/health').data
             if ($health.last_restart.restart_id -ne $Id -or !$health.last_restart.finished_at -or
-                'system' -notin $health.capabilities -or $health.version -ne '2.0.0') { throw 'Restart identity mismatch.' }
+                'system' -notin $health.capabilities -or $health.version -ne '2.1.0') { throw 'Restart identity mismatch.' }
             return $next[0]
         }
         Start-Sleep -Milliseconds 100

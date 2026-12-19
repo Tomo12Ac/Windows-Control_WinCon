@@ -63,7 +63,7 @@ function Assert-RejectedStartup([string] $HomePath, [int] $ExpectedCode) {
 }
 function Test-Health {
     $health = Invoke-RestMethod -NoProxy -MaximumRedirection 0 -Uri "$base/health" -TimeoutSec 5
-    if (-not $health.ok -or $health.data.version -ne '2.0.0' -or $health.data.api_version -ne 1 -or
+    if (-not $health.ok -or $health.data.version -ne '2.1.0' -or $health.data.api_version -ne 1 -or
         $health.data.platform -ne 'windows' -or $health.data.capabilities.Count -ne 1 -or
         $health.data.capabilities[0] -ne 'health') { throw 'Stage 1 health contract mismatch.' }
 }

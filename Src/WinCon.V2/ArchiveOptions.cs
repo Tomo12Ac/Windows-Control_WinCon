@@ -11,10 +11,13 @@ internal sealed record ArchiveOptions(string Exe, string? Format, string Conflic
     public static ArchiveOptions Parse(FileCall r, V2Settings settings)
     {
         string? format = r.Text("format"), password = r.Text("password", true);
+        bool prompt = r.Flag("password_prompt");
+        bool protectedArchive = password != null || prompt;
         string conflict = r.Text("conflict") ?? "error";
         if (conflict is not ("error" or "overwrite" or "update") ||
             format is not (null or "7z" or "zip" or "tar" or "wim") ||
-            password != null && (password.Length == 0 || password.Contains('\0') || format is "tar" or "wim"))
+            prompt && password != null || protectedArchive && format is "tar" or "wim" ||
+            password != null && (password.Length == 0 || password.Contains('\0')))
             throw Invalid();
         if (r.Op == "extract")
             return new(Find(settings), format, conflict, password, [], false, false, null, null);
@@ -23,8 +26,8 @@ internal sealed record ArchiveOptions(string Exe, string? Format, string Conflic
         bool encryptNames = r.Flag("encrypt_names"), shared = r.Flag("include_shared");
         string? verify = r.Flag("delete_source") ? r.Text("delete_verification") ?? "sample" : null;
         if (format == null || mode is not ("relative" or "absolute") ||
-            encryption is not ("none" or "aes256") || (password != null) != (encryption == "aes256") ||
-            encryptNames && (format != "7z" || password == null) ||
+            encryption is not ("none" or "aes256") || protectedArchive != (encryption == "aes256") ||
+            encryptNames && (format != "7z" || !protectedArchive) ||
             (verify == null && r.Has("delete_verification")) || verify is not (null or "sample" or "full" or "skip"))
             throw Invalid();
         bool selfExtract = r.Flag("self_extract");
@@ -53,7 +56,7 @@ internal sealed record ArchiveOptions(string Exe, string? Format, string Conflic
             {
                 if (method is not (null or "copy" or "deflate")) throw Invalid();
                 if (method == "deflate") args.Add("-mm=Deflate");
-                if (password != null) args.Add("-mem=AES256");
+                if (protectedArchive) args.Add("-mem=AES256");
             }
         }
         long dict = r.Long("dictionary_bytes", 0, 4096, 1536L << 20);
@@ -86,8 +89,13 @@ internal sealed record ArchiveOptions(string Exe, string? Format, string Conflic
         return new(exe, format, conflict, password, [..args], mode == "absolute", shared, verify, estimated, test, module);
     }
 
-    private static IEnumerable<string> Candidates()
+    internal static IEnumerable<string> Candidates(V2Settings settings)
     {
+        if (settings.SevenZipPath is string path)
+        {
+            yield return path;
+            yield break;
+        }
         foreach (var folder in new[] { Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86 })
             yield return Path.Combine(Environment.GetFolderPath(folder), "7-Zip", "7z.exe");
         foreach (string key in new[] { "Path64", "Path" })
@@ -97,11 +105,10 @@ internal sealed record ArchiveOptions(string Exe, string? Format, string Conflic
             if (Path.IsPathFullyQualified(dir)) yield return Path.Combine(dir, "7z.exe");
     }
 
-    private static string Find(V2Settings settings)
+    internal static string Find(V2Settings settings)
     {
         string? detected = null;
-        IEnumerable<string> paths = settings.SevenZipPath is string path ? [path] : Candidates();
-        foreach (var candidate in paths)
+        foreach (var candidate in Candidates(settings))
         {
             if (!Path.IsPathFullyQualified(candidate) || !File.Exists(candidate)) continue;
             var version = FileVersionInfo.GetVersionInfo(candidate);

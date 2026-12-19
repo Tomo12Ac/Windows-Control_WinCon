@@ -17,6 +17,8 @@ internal sealed class WinConFeatures : IAsyncDisposable
     private readonly UiEndpoint? ui;
     private readonly InputEndpoints? inputs;
     private readonly ProcessEndpoint? processes;
+    private readonly DesktopNotices? notices;
+    private readonly NoticeEndpoint? notice;
     private readonly CommandEndpoints? commands;
     private readonly List<string> capabilities = ["health"];
     private readonly bool localOnly;
@@ -73,7 +75,8 @@ internal sealed class WinConFeatures : IAsyncDisposable
             }
             if (stage >= 7)
             {
-                files = new FileApi(layout, settings, options, history, logger, stopping);
+                notices = new DesktopNotices(options.DisplayLanguage);
+                files = new FileApi(layout, settings, options, history, logger, stopping, notices.AskAsync);
                 capabilities.AddRange(["file", "file_transfer", "job"]);
             }
             if (stage >= 8)
@@ -90,6 +93,8 @@ internal sealed class WinConFeatures : IAsyncDisposable
             commands = new CommandEndpoints(layout.Root, history);
             files?.AttachCommandJobs(commands);
             capabilities.Add("command");
+            notice = new NoticeEndpoint(history, notices!.ShowAsync);
+            capabilities.AddRange(["notice", "archive_password_prompt"]);
         }
     }
 
@@ -108,6 +113,7 @@ internal sealed class WinConFeatures : IAsyncDisposable
         if (ui != null) app.MapPost("/ui", (Delegate)ui.HandleAsync);
         if (inputs != null) app.MapPost("/input", inputs.HandleAsync);
         files?.Map(app);
+        if (notice != null) app.MapPost("/notice", (Delegate)notice.HandleAsync);
         if (commands != null) commands.MapCommandOnly(app);
         else if (lifecycle != null) ReservedCommandEndpoints.MapCommand(app);
         WinConHttp.MapCommon(app, started, capabilities, lifecycle, apps == null ? null : history);
@@ -140,7 +146,11 @@ internal sealed class WinConFeatures : IAsyncDisposable
         }
         finally
         {
-            try { if (worker != null) await worker.DisposeAsync(); }
+            try
+            {
+                try { if (notices != null) await notices.DisposeAsync(); }
+                finally { if (worker != null) await worker.DisposeAsync(); }
+            }
             finally
             {
                 commands?.Dispose();

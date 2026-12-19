@@ -16,8 +16,8 @@ internal sealed partial class FileApi
         public int UpdatedSkipped { get; set; }
         public bool Partial => Skipped.Any() || UpdatedSkipped > 0;
         public bool CleanupIncomplete { get; set; }
-        public long? EstimatedMemoryBytes => plan.EstimatedMemoryBytes;
-        public string? Verification => plan.Verification;
+        public long? EstimatedMemoryBytes { get; } = plan.EstimatedMemoryBytes;
+        public string? Verification { get; } = plan.Verification;
         public bool? SourceDeleted { get; set; }
         public int DeletedCount { get; set; }
         public int RetainedCount { get; set; }

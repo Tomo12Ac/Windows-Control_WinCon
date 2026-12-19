@@ -13,13 +13,16 @@ internal sealed partial class FileApi : IAsyncDisposable
     private readonly WinConFileSystem files;
     private readonly MutationHistory history;
     private readonly FileJobs jobs;
+    private readonly Func<FileCall, CancellationToken, Task<string?>> askArchivePassword;
     private readonly Serilog.ILogger logger;
     private readonly FileOperationGate locks = new();
     private readonly SemaphoreSlim transfers;
 
     public FileApi(WinConLayout layout, WinConSettings settings, V2Settings options, MutationHistory history,
-        Serilog.ILogger logger, CancellationToken stopping)
+        Serilog.ILogger logger, CancellationToken stopping,
+        Func<FileCall, CancellationToken, Task<string?>> askArchivePassword)
     {
+        this.askArchivePassword = askArchivePassword;
         this.logger = logger;
         this.layout = layout;
         this.settings = settings;
@@ -159,6 +162,15 @@ internal sealed partial class FileApi : IAsyncDisposable
         var ct = scope.Token;
         ct.ThrowIfCancellationRequested();
         var op = r.Op;
+        // Wait inside the accepted job, before acquiring file locks or touching the destination.
+        if (archive != null && r.Flag("password_prompt"))
+        {
+            var value = await askArchivePassword(r, ct);
+            ct.ThrowIfCancellationRequested();
+            if (value == null) throw new ArchivePromptCancelled();
+            if (value.Length == 0 || value.Contains('\0')) throw Invalid();
+            archive = archive with { Password = value };
+        }
         var source = Resolve(r.Required("path"));
         var dest = r.Archive || op is "copy" or "move" ? Resolve(r.Required("destination")) : null;
         var scopes = new List<FileScope> { new(source.Resolved, source.IsDirectory,

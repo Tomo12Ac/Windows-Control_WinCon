@@ -5,8 +5,8 @@ param()
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Stage9Health.ps1"
 
-$required = @('file','file_transfer','job','app','system','requests','ui')
-$base = @{version='2.0.0';api_version=1;capabilities=$required}
+$required = @('file','file_transfer','job','app','system','requests','ui','notice','archive_password_prompt')
+$base = @{version='2.1.0';api_version=1;capabilities=$required}
 $extended = $base.Clone()
 $extended.capabilities = $required + 'command'
 $reordered = $base.Clone()

@@ -1,7 +1,7 @@
 #Requires -Version 7.5
 # Offline packaging and rollback rehearsal. Does not start either host or register a task.
 [CmdletBinding()]
-param()
+param([string]$DotNet, [string]$OfflineSource)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $work = "$root\Work-V2"
@@ -13,7 +13,9 @@ $original = "$run\original"
 $saved = "$run\saved"
 $restored = "$run\restored"
 $sdk = "$root\Work\Toolchain\dotnet-10.0.404\dotnet.exe"
-if (!(Test-Path -LiteralPath $sdk)) { $sdk = (Get-Command dotnet.exe).Source }
+if ($DotNet) { $sdk = (Get-Command $DotNet).Source }
+elseif (!(Test-Path -LiteralPath $sdk)) { $sdk = (Get-Command dotnet.exe).Source }
+if (!$OfflineSource) { $OfflineSource = "$root\Work\Toolchain\nuget-packages" }
 foreach ($dir in $work,$parent) {
     if ([IO.Directory]::CreateDirectory($dir).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Linked directory: $dir" }
 }
@@ -25,7 +27,7 @@ $settings = @{
 }
 $previous = @{}
 function Publish-Fixture([string]$Project, [string]$Output, [string]$Name) {
-    & $sdk publish $Project --nologo --disable-build-servers --artifacts-path "$run\obj-$Name" -c Release -r win-x64 --self-contained --source "$root\Work\Toolchain\nuget-packages" -p:NuGetAudit=false -o $Output
+    & $sdk publish $Project --nologo --disable-build-servers --artifacts-path "$run\obj-$Name" -c Release -r win-x64 --self-contained --source $OfflineSource -p:NuGetAudit=false -o $Output
     if ($LASTEXITCODE) { throw "Failed to publish $Name" }
 }
 . "$PSScriptRoot/FileInventory.ps1"
@@ -78,23 +80,28 @@ try {
     } finally { $stream.Dispose() }
     $bytes = [IO.File]::ReadAllBytes($dll)
     $metadata = [Text.Encoding]::ASCII.GetString($bytes)
-    if ((Get-Item -LiteralPath $dll).VersionInfo.ProductVersion -notlike '2.0.0*' -or
-        $metadata -match 'ValidationHost|DevelopmentLayout|ScreenFixture|AppChecks|ProcessChecks|CheckArchiveObserver' -or
+    if ((Get-Item -LiteralPath $dll).VersionInfo.ProductVersion -notlike '2.1.0*' -or
+        $metadata -match 'ValidationHost|V21Checks|DevelopmentLayout|ScreenFixture|AppChecks|ProcessChecks|CheckArchiveObserver' -or
         [Text.Encoding]::Unicode.GetString($bytes) -match '--stage[1-9]' -or
         [Text.Encoding]::Unicode.GetString($bytes,1,$bytes.Length-1) -match '--stage[1-9]') {
         throw 'Unexpected application version or a validation-only entry point was included.'
     }
-    foreach ($type in 'WinConFeatures','ListenerSupervisor','WindowsResumeNotification','WinConHttp','MutationHistory','ReservedCommandEndpoints','RecoverCompressionScratch') {
+    foreach ($type in 'WinConFeatures','ListenerSupervisor','WindowsResumeNotification','WinConHttp','MutationHistory','ReservedCommandEndpoints','RecoverCompressionScratch','NoticeEndpoint','NoticeWindow','DisplayText','WindowsToast','ArchivePrompt','ToolWindow') {
         if (!$metadata.Contains($type)) { throw "Missing integrated component $type." }
     }
-    Write-Output 'PASS version 2.0.0, GUI host, integrated listener and features, port 18765 template, no stage flags'
+    foreach ($name in 'English','Japanese') {
+        $path = "Src\WinCon.V2\Languages\$name.json"
+        if ((Get-FileHash -LiteralPath "$root\$path").Hash -cne
+            (Get-FileHash -LiteralPath "$target\Bin\Languages\$name.json").Hash) { throw "Language mismatch: $name" }
+    }
+    Write-Output 'PASS version 2.1.0, GUI host, integrated listener and features, port 18765 template, no stage flags'
     Copy-Item -LiteralPath "$root\LICENSE" -Destination $target
     Copy-Item -LiteralPath "$root\Licenses" -Destination $target -Recurse
     if (!(Test-SameFileInventory @(Get-TreeHashes "$root\Licenses") @(Get-TreeHashes "$target\Licenses"))) { throw 'License copy mismatch.' }
     $runtime = (Get-Content "$target\Bin\WinCon.runtimeconfig.json" -Raw | ConvertFrom-Json).runtimeOptions
     $libraries = (Get-Content "$target\Bin\WinCon.deps.json" -Raw | ConvertFrom-Json -AsHashtable).libraries
     $notices = Get-Content "$target\Licenses\Attribution.md" -Raw
-    $required = @('WinCon/2.0.0')
+    $required = @('WinCon/2.1.0')
     foreach ($name in 'Microsoft.NETCore.App','Microsoft.AspNetCore.App','Microsoft.WindowsDesktop.App') {
         $version = ($runtime.includedFrameworks | Where-Object name -eq $name).version
         if (!$version -or !$notices.Contains($version) -or !(Test-Path "$target\Licenses\$name-LICENSE.txt") -or
@@ -123,7 +130,12 @@ try {
     Write-Output "PASS isolated self-contained V2 layout, $($all.Count) files, $($required.Count) components including WinCon, licenses, no fixture or user files"
 
     # Upgrade in a separate candidate tree. Preserve post-upgrade changes there on rollback.
-    & $sdk build "$PSScriptRoot\Layout\Layout.csproj" --nologo --disable-build-servers -c Release --artifacts-path "$run\obj-probe" --source "$root\Work\Toolchain\nuget-packages" -p:NuGetAudit=false -o "$run\probe"
+    # Rehearse the upgrade with the actual standalone reader from the published V2.0.0.
+    $v20 = '35ec47330ed29e854473dcbd15dbcf2c910b0cb5'
+    $oldReader = "$run\V20Settings.cs"
+    git -C $root cat-file blob "${v20}:Src/WinCon.V2/V2Settings.cs" > $oldReader
+    if ($LASTEXITCODE) { throw 'Unable to read 2.0.0 settings source.' }
+    & $sdk build "$PSScriptRoot\Layout\Layout.csproj" "-p:V20SettingsSource=$oldReader" --nologo --disable-build-servers -c Release --artifacts-path "$run\obj-probe" --source $OfflineSource -p:NuGetAudit=false -o "$run\probe"
     if ($LASTEXITCODE) { throw 'Unable to build settings probe.' }
     Copy-Item -LiteralPath "$original\Config\WinCon.json" -Destination "$target\Config"
     Copy-Item -LiteralPath "$original\Data","$original\task.xml" -Destination $target -Recurse

@@ -49,6 +49,27 @@ internal static class ReleaseChecks
         if (Number(LoadExtra(), "SchemaVersion") != 1 || !File.Exists(extra))
             throw new InvalidDataException("Missing V2 defaults.");
         var initial = File.ReadAllBytes(extra);
+#if CHECK_V20
+        // Use the two readers side by side without loading the V2.0 server.
+        File.Delete(extra);
+        var old = WinCon.V2Settings.Load(config);
+        byte[] saved = File.ReadAllBytes(extra);
+        var migrated = LoadExtra()!;
+        if (Number(migrated, "MaxConcurrentRequests") != old.MaxConcurrentRequests ||
+            (string?)migrated.GetType().GetProperty("DisplayLanguage")!.GetValue(migrated) != "auto" ||
+            !saved.SequenceEqual(File.ReadAllBytes(extra)))
+            throw new InvalidDataException("V2.0 settings changed in V2.1.");
+        File.WriteAllText(extra, """{"schema_version":1,"display_language":"Japanese"}""");
+        var translated = LoadExtra()!;
+        if ((string?)translated.GetType().GetProperty("DisplayLanguage")!.GetValue(translated) != "Japanese")
+            throw new InvalidDataException("V2.1 language override not loaded.");
+        File.WriteAllBytes(extra, saved);
+        if (WinCon.V2Settings.Load(config).MaxConcurrentRequests != old.MaxConcurrentRequests ||
+            !saved.SequenceEqual(File.ReadAllBytes(extra)))
+            throw new InvalidDataException("V2.0 reader failed after settings restoration.");
+        Console.WriteLine("PASS V2.0 original settings, V2.1 automatic/manual language, saved V2.0 settings restored");
+        File.WriteAllBytes(extra, initial);
+#endif
         if (Number(LoadExtra(), "MaxConcurrentRequests") != 32 || !initial.SequenceEqual(File.ReadAllBytes(extra)))
             throw new InvalidDataException("V2 defaults changed on reload.");
         const string custom = """{"schema_version":1,"max_concurrent_requests":7}""";

@@ -7,6 +7,9 @@ internal static class Program
 {
     private static int Main(string[] args)
     {
+#if WINCON_V2
+        if (args is ["--tools"]) return ToolWindow.Run();
+#endif
         if (args is ["--ui-worker", var pid, var started] &&
 #if WINCON_V2
             Console.IsInputRedirected &&

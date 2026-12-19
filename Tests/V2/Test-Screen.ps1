@@ -85,7 +85,7 @@ try {
     if ($listener.Count -ne 1) { throw 'Unexpected 18767 listener' }
     $http.BaseAddress = "http://$($listener[0].Address):18767/"
     $health = $http.GetStringAsync('/health').GetAwaiter().GetResult() | ConvertFrom-Json
-    if (!$health.ok -or $health.data.api_version -ne 1 -or $health.data.version -ne '2.0.0') {
+    if (!$health.ok -or $health.data.api_version -ne 1 -or $health.data.version -ne '2.1.0') {
         throw 'Unexpected integrated host version.'
     }
     foreach ($capability in 'app','process','screen','input','ui','file','file_transfer','job','requests','system') {

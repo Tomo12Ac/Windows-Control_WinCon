@@ -5,8 +5,12 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(V20SettingsSource)' != ''">
+    <DefineConstants>$(DefineConstants);CHECK_V20</DefineConstants>
+  </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../../Src/WinCon.V2/DevelopmentLayout.cs" Link="DevelopmentLayout.cs" />
+    <Compile Include="$(V20SettingsSource)" Link="V20Settings.cs" Condition="'$(V20SettingsSource)' != ''" />
     <Compile Include="../../../Src/WinCon.V2/WinConLayout.cs" Link="WinConLayout.cs" />
   </ItemGroup>
 </Project>

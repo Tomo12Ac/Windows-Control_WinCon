@@ -36,10 +36,12 @@ internal static class TailscaleBinding
         return bytes[0] == 100 && (bytes[1] & 0xc0) == 64;
     }
 
+    internal static string ClientPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+        "Tailscale", "tailscale.exe");
+
     public static async Task<ListenerBinding?> DiscoverAsync(CancellationToken cancellationToken)
     {
-        var executable = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-            "Tailscale", "tailscale.exe");
+        var executable = ClientPath;
         if (!File.Exists(executable))
             return null;
 

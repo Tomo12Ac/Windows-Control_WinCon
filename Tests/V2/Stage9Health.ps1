@@ -1,6 +1,6 @@
 # Match the required features of this test, allowing unrelated extensions.
 function Test-Stage9Health($Data, [string[]]$Required, $Before = $null) {
-    if ($Data.version -isnot [string] -or $Data.version -cne '2.0.0' -or
+    if ($Data.version -isnot [string] -or $Data.version -cne '2.1.0' -or
         ($Data.api_version -isnot [int] -and $Data.api_version -isnot [long]) -or $Data.api_version -ne 1 -or
         $Data.capabilities -isnot [array] -or !$Data.capabilities.Count) { return $false }
     $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)

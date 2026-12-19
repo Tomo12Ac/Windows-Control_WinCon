@@ -6,6 +6,7 @@ namespace WinCon;
 internal sealed class V2Settings
 {
     public required int SchemaVersion { get; init; }
+    public string DisplayLanguage { get; init; } = "auto";
     public int AppWaitTimeoutSeconds { get; init; } = 30;
     public int MaxConcurrentRequests { get; init; } = 32;
     public int ProcessSampleIntervalMs { get; init; } = 1000;
@@ -76,7 +77,8 @@ internal sealed class V2Settings
             var settings = JsonSerializer.Deserialize<V2Settings>(file, Options);
             if (settings is null || settings.SchemaVersion != 1)
                 throw new InvalidDataException("Unsupported V2 configuration version.");
-            if (settings.ProcessSampleIntervalMs is < 1000 or > 5000 ||
+            if (!DisplayText.IsName(settings.DisplayLanguage) ||
+                settings.ProcessSampleIntervalMs is < 1000 or > 5000 ||
                 settings.AppWaitTimeoutSeconds is < 1 or > (int.MaxValue / 1000) ||
                 settings.MaxConcurrentRequests < 1 || settings.CaptureRetentionSeconds < 1 ||
                 settings.CaptureCountLimit < 1 || settings.InputSequenceMaxSteps < 1 ||

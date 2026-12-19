@@ -94,8 +94,8 @@ internal readonly record struct FileCall(JsonElement Json, bool Legacy = false)
         "hash" => "algorithm job", "directory_size" => "job",
         "search" => "pattern recursive case_sensitive limit timeout_ms job entry_type",
         "search_text" => "pattern recursive case_sensitive limit timeout_ms job query",
-        "extract" when !batchItem => "destination format job conflict password",
-        "compress" when !batchItem => "destination format job conflict password level method dictionary_bytes word_size " +
+        "extract" when !batchItem => "destination format job conflict password password_prompt",
+        "compress" when !batchItem => "destination format job conflict password password_prompt level method dictionary_bytes word_size " +
             "solid_block_bytes threads memory_limit_bytes self_extract include_shared encryption encrypt_names " +
             "path_mode delete_source delete_verification archive_test",
         _ => throw Invalid()

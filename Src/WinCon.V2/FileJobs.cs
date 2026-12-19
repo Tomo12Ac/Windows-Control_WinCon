@@ -3,6 +3,8 @@ using static WinCon.FileCall;
 
 namespace WinCon;
 
+internal sealed class ArchivePromptCancelled : OperationCanceledException { }
+
 internal sealed class FileJobs(WinConSettings common, V2Settings options, MutationHistory history,
     CancellationToken stopping) : IAsyncDisposable
 {
@@ -94,7 +96,8 @@ internal sealed class FileJobs(WinConSettings common, V2Settings options, Mutati
             result = await work(job.Id, deadline.Token, n => { lock (gate) job.Progress = Math.Clamp(n, 0, 99); });
             outcome = "succeeded";
         }
-        catch (OperationCanceledException) when (job.Cancel.IsCancellationRequested || stopping.IsCancellationRequested)
+        catch (OperationCanceledException error) when (error is ArchivePromptCancelled ||
+            job.Cancel.IsCancellationRequested || stopping.IsCancellationRequested)
         {
             outcome = "cancelled";
         }
