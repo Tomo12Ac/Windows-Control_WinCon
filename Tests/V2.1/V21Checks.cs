@@ -1,4 +1,6 @@
+using System.Drawing;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 
@@ -18,10 +20,10 @@ internal static class V21Checks
         try
         {
             CheckLanguages(temp.FullName);
-            CheckWindowLayout();
+            var denied = CheckWindowLayout();
             await Notices();
             CheckArchiveOptions();
-            await CheckArchiveJobs(temp.FullName);
+            await CheckArchiveJobs(temp.FullName, denied);
             await VerifyToolDownloads(temp.FullName);
             return 0;
         }
@@ -33,9 +35,10 @@ internal static class V21Checks
         }
     }
 
-    private static void CheckWindowLayout()
+    private static FileApiError CheckWindowLayout()
     {
         Exception? failure = null;
+        FileApiError? protectionError = null;
         var thread = new Thread(() =>
         {
             try
@@ -70,7 +73,11 @@ internal static class V21Checks
                             (probe.Tailscale ? 0 : 3), "official links");
                     }
                     using var dialog = new ArchivePrompt(text, new string('s', 360), "destination", true, true);
-                    _ = dialog.Handle;
+                    var previous = dialog.Handle;
+                    Check(ArchivePrompt.IsPrompt(previous), "missing prompt marker");
+                    dialog.RecreateForCheck();
+                    Check(ArchivePrompt.IsPrompt(dialog.Handle) &&
+                        (previous == dialog.Handle || !ArchivePrompt.IsPrompt(previous)), "recreated prompt marker");
                     dialog.PerformLayout();
                     Check(!dialog.Visible && dialog.AcceptButton is System.Windows.Forms.Button { Enabled: false } &&
                         dialog.CancelButton != null, "hidden prompt");
@@ -82,6 +89,14 @@ internal static class V21Checks
                     Check(((System.Windows.Forms.Button)dialog.AcceptButton!).Enabled, "nonempty prompt");
                     editable.Clear();
                     Check(!((System.Windows.Forms.Button)dialog.AcceptButton!).Enabled, "empty prompt");
+
+                    using var denied = new ArchivePrompt(text, "source", "destination", false, false)
+                        { SimulateProtectionFailure = true };
+                    bool shown = false;
+                    denied.VisibleChanged += (_, _) => shown |= denied.Visible;
+                    try { denied.Show(); throw new Exception("unprotected prompt allowed"); }
+                    catch (FileApiError ex) when (ex.Code == "not_supported") { protectionError = ex; }
+                    Check(!shown && !denied.IsHandleCreated, "unprotected prompt retained");
                 }
             }
             catch (Exception ex) { failure = ex; }
@@ -90,7 +105,124 @@ internal static class V21Checks
         thread.Start();
         thread.Join();
         if (failure != null) throw failure;
-        Console.WriteLine("PASS hidden forms, centering, short and long messages, local prompt, English and Japanese");
+        Console.WriteLine("PASS hidden forms, centering, short and long messages, prompt recreation, protection failure, English and Japanese");
+        return protectionError ?? throw new Exception("missing protection failure");
+    }
+
+    private sealed class Backdrop : System.Windows.Forms.Form
+    {
+        protected override bool ShowWithoutActivation => true;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);
+    [DllImport("user32.dll")]
+    private static extern nint WindowFromPoint(Point point);
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmFlush();
+
+    // A tiny, known background behind the real edit control gives us a positive
+    // pixel test. Never persist an image or take a screenshot of the full desktop.
+    private static async Task CheckPrivatePrompt(DesktopNotices host, CancellationToken token)
+    {
+        var layout = DisplayLayout.Read();
+        var color = Color.FromArgb(33, 146, 179);
+        var title = "WinCon-check-" + Guid.NewGuid().ToString("N");
+        Backdrop? backdrop = null;
+        string promptTitle = "";
+        Rectangle crop = default;
+        nint edit = 0;
+        try
+        {
+            await host.InspectPromptAsync(dialog =>
+            {
+                // The test may start behind the active app. Raise only this
+                // fixture for the pixel comparison, without taking focus.
+                Check(SetWindowPos(dialog.Handle, -1, 0, 0, 0, 0, 0x13), "prompt placement");
+                var field = dialog.Controls[0].Controls.OfType<System.Windows.Forms.TextBox>()
+                    .Single(f => f.UseSystemPasswordChar);
+                var box = field.RectangleToScreen(field.ClientRectangle);
+                crop = new Rectangle(box.Left + 4, box.Top + 2, 64, 8);
+                Check(box.Contains(crop) && field.Visible && ArchivePrompt.IsPrompt(dialog.Handle), "visible password field");
+                edit = field.Handle;
+                promptTitle = dialog.Text += " " + Guid.NewGuid().ToString("N");
+                backdrop = new Backdrop
+                {
+                    ShowInTaskbar = false, BackColor = color, Text = title,
+                    StartPosition = System.Windows.Forms.FormStartPosition.Manual,
+                    FormBorderStyle = System.Windows.Forms.FormBorderStyle.None,
+                    Bounds = Rectangle.Inflate(crop, 12, 12)
+                };
+                backdrop.Show();
+                Check(SetWindowPos(backdrop.Handle, dialog.Handle, 0, 0, 0, 0, 0x13), "backdrop placement");
+                backdrop.Refresh();
+            });
+            await Task.Delay(160, token);
+            Check(DwmFlush() >= 0, "desktop composition unavailable");
+            Check(WindowFromPoint(new Point(crop.X + 1, crop.Y + 1)) == edit,
+                "password field must be in front of the test background");
+            var monitor = layout.Monitors.Single(m => m.Bounds.Contains(crop));
+            crop.Offset(-monitor.X, -monitor.Y);
+            using var gate = new SemaphoreSlim(1, 1);
+            using var history = new CaptureHistory(new V2Settings { SchemaVersion = 1 }, TimeProvider.System);
+            var screen = new ScreenEndpoints(gate, history, DisplayLayout.Read, DisplayLayout.CopyPixels);
+            var builder = WebApplication.CreateSlimBuilder();
+            builder.Logging.ClearProviders();
+            await using var app = builder.Build();
+            screen.Map(app);
+            var route = ((IEndpointRouteBuilder)app).DataSources.SelectMany(s => s.Endpoints)
+                .OfType<RouteEndpoint>().Single(e => e.RoutePattern.RawText == "/screen");
+            foreach (bool jpeg in new[] { false, true })
+            {
+                var request = new ScreenRequest(monitor, crop, jpeg ? new Size(32, 4) : crop.Size, jpeg, 95);
+                string queryString = $"?monitor={monitor.Monitor}&x={crop.X}&y={crop.Y}&width={crop.Width}&height={crop.Height}";
+                if (jpeg)
+                {
+                    var result = JsonSerializer.SerializeToElement(screen.AfterInput(layout, request, token));
+                    var id = result.GetProperty("Data").GetProperty("CaptureId").GetString()!;
+                    queryString = $"?monitor={monitor.Monitor}&capture_id={id}";
+                }
+                using var stream = new MemoryStream();
+                var context = new DefaultHttpContext { RequestServices = app.Services, RequestAborted = token };
+                context.Request.Method = "GET";
+                context.Request.Path = "/screen";
+                context.Request.QueryString = new QueryString(queryString);
+                context.Response.Body = stream;
+                await route.RequestDelegate!(context);
+                Check(context.Response.StatusCode == 200 && context.Response.ContentType == (jpeg ? "image/jpeg" : "image/png"),
+                    "screen response");
+                stream.Position = 0;
+                using var image = new Bitmap(stream);
+                Check(image.Size == request.Output, "capture size");
+                for (int y = 0; y < image.Height; y++)
+                for (int x = 0; x < image.Width; x++)
+                {
+                    var pixel = image.GetPixel(x, y);
+                    int limit = jpeg ? 5 : 0;
+                    Check(Math.Abs(color.R - pixel.R) <= limit && Math.Abs(color.G - pixel.G) <= limit &&
+                        Math.Abs(color.B - pixel.B) <= limit, "expected only the backdrop in the retained capture");
+                }
+            }
+            Console.WriteLine("PASS live protected field: /screen PNG and retained resized JPEG contain only the test background");
+
+            await using var worker = new UiWorker();
+            var query = new UiQuery(Environment.ProcessId, null, layout.Monitors, layout.Fingerprint, 128, 8, 5);
+            var data = await worker.QueryAsync(query, token);
+            var windows = data.GetProperty("windows").EnumerateArray().ToArray();
+            Check(windows.Any(w => w.GetProperty("title").GetString() == title) &&
+                windows.All(w => w.GetProperty("title").GetString() != promptTitle), "UI PID prompt exclusion");
+            try
+            {
+                await worker.QueryAsync(query with { Pid = null, Title = promptTitle }, token);
+                throw new InvalidDataException("password dialog found by title");
+            }
+            catch (DesktopApiError ex) when (ex.Code == "not_found") { }
+            Console.WriteLine("PASS UI worker: prompt absent by PID and title, ordinary test window still readable");
+        }
+        finally
+        {
+            if (backdrop != null) await host.InspectPromptAsync(_ => backdrop.Dispose());
+        }
     }
 
     // Exercise the real dialog cancellation path without starting a job, requesting
@@ -117,6 +249,7 @@ internal static class V21Checks
             await Task.Delay(650, deadline.Token);
             Check(await host.HasPromptAsync(),
                 "expected one visible local archive prompt");
+            await CheckPrivatePrompt(host, deadline.Token);
             stopJob.Cancel();
             try { await waiting.WaitAsync(deadline.Token); throw new Exception("cancel not observed"); }
             catch (OperationCanceledException) when (!deadline.IsCancellationRequested) { }
@@ -232,7 +365,7 @@ internal static class V21Checks
         }
     }
 
-    private static async Task CheckArchiveJobs(string root)
+    private static async Task CheckArchiveJobs(string root, FileApiError protectionError)
     {
         var options = new V2Settings { SchemaVersion = 1 };
         try { _ = ArchiveOptions.Find(options); }
@@ -316,7 +449,7 @@ internal static class V21Checks
                 throw new TimeoutException("archive job");
             }
             var request = new { op = "compress", path = sample, destination = archive, format = "7z",
-                encryption = "aes256", password_prompt = true, client_request_id = "compress-1" };
+                encryption = "aes256", password_prompt = true, delete_source = false, client_request_id = "compress-1" };
             await Send("/file", new { op = "extract", path = sample, destination = output,
                 password = "sample", password_prompt = true }, expected: 400);
             Check(asks == 0, "invalid options must not prompt");
@@ -343,7 +476,15 @@ internal static class V21Checks
             await Send("/job/{id}/cancel", new { }, waiting);
             await Finish(waiting, "cancelled");
             Check(!File.Exists(cancelled) && File.Exists(sample), "cancelled job must not write");
-            Console.WriteLine("PASS real 7-Zip roundtrip with simulated local input, deduplication, local and job cancellation, response privacy");
+            answer = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            answer.SetException(protectionError);
+            var denied = await Start(cancelRequest with { client_request_id = "protection-failure", delete_source = true });
+            await Finish(denied, "failed");
+            var error = (await Send("/job/{id}", null, denied)).GetProperty("error");
+            Check(error.GetProperty("code").GetString() == "not_supported" &&
+                error.GetProperty("message").GetString() == protectionError.Message &&
+                !File.Exists(cancelled) && File.ReadAllText(sample) == "WinCon archive test", "unprotected job must not write or delete");
+            Console.WriteLine("PASS real 7-Zip roundtrip with simulated local input, deduplication, cancellation, protection failure, response privacy");
         }
         finally
         {

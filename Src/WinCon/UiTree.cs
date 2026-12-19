@@ -165,6 +165,12 @@ internal sealed class UiTree(UiQuery query, Action<int> report)
             GetWindowThreadProcessId(handle, out var pid);
             if (desiredPid is not null && pid != (uint)desiredPid.Value)
                 return true;
+#if WINCON_V2
+            // Omit the local archive prompt before matching titles, counting
+            // candidates or asking UI Automation to read any of its controls.
+            if (ArchivePrompt.IsPrompt(handle))
+                return true;
+#endif
             var name = new StringBuilder(GetWindowTextLength(handle) + 1);
             GetWindowText(handle, name, name.Capacity);
             var title = name.ToString();

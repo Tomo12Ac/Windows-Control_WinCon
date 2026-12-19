@@ -108,6 +108,10 @@ internal sealed class DesktopNotices(string language) : IAsyncDisposable
     }
 
 #if WINCON_VALIDATION
+    internal async Task InspectPromptAsync(Action<ArchivePrompt> inspect) =>
+        await (await Dispatcher()).InvokeAsync(() =>
+            inspect(prompt ?? throw new InvalidOperationException("No archive prompt")));
+
     internal async Task<bool> HasPromptAsync() =>
         await (await Dispatcher()).InvokeAsync(() => prompt is { Visible: true });
     internal async Task<bool> HasPopupAsync() =>

@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace WinCon;
@@ -7,6 +8,47 @@ namespace WinCon;
 // come from the request, and the password never becomes part of its JSON.
 internal sealed class ArchivePrompt : Form
 {
+    private const uint ExcludeFromCapture = 0x11;
+    private const string PromptMarker = "WinCon.ArchivePasswordPrompt";
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowDisplayAffinity(nint window, uint affinity);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool SetProp(nint window, string name, nint value);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern nint GetProp(nint window, string name);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern nint RemoveProp(nint window, string name);
+
+    // The UI reader runs in a separate process. Check the live HWND, not a
+    // title or a handle list copied before the window was opened.
+    internal static bool IsPrompt(nint window) => window != 0 && GetProp(window, PromptMarker) == window;
+
+#if WINCON_VALIDATION
+    internal bool SimulateProtectionFailure;
+    internal void RecreateForCheck() => RecreateHandle();
+#endif
+
+    protected override void CreateHandle()
+    {
+        base.CreateHandle();
+        // Protect each new HWND before Show can make it visible, including a
+        // replacement created by Windows Forms while the dialog is open.
+        bool protectedWindow = SetWindowDisplayAffinity(Handle, ExcludeFromCapture);
+#if WINCON_VALIDATION
+        if (SimulateProtectionFailure) protectedWindow = false;
+#endif
+        if (protectedWindow && SetProp(Handle, PromptMarker, Handle)) return;
+        DestroyHandle();
+        throw new FileApiError("not_supported", "Windows could not protect the archive password dialog from capture.");
+    }
+
+    protected override void OnHandleDestroyed(EventArgs e)
+    {
+        RemoveProp(Handle, PromptMarker);
+        base.OnHandleDestroyed(e);
+    }
+
     private readonly TextBox password = new() { UseSystemPasswordChar = true, Dock = DockStyle.Fill };
     private readonly Button accept = new() { AutoSize = true, Enabled = false, UseMnemonic = false };
     internal string? Value { get; private set; }

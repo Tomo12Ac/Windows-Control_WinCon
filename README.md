@@ -1,7 +1,7 @@
-# WinCon V2.1 (development)
+# WinCon V2.1
 
 > [!IMPORTANT]
-> This branch builds on V2.0.0. The additions below require the new build. The API version stays at 1.
+> This version adds notifications and local dialogs to V2.0.0. The API version stays at 1. Earlier sources are available under tags `v1.0.0` and `v2.0.0`.
 
 ## Desktop notifications
 
@@ -26,6 +26,8 @@ When rolling back, restore the original `Config/WinCon.V2.json` with the V2.0.0 
 
 When `archive_password_prompt` is available, send `password_prompt: true` instead of `password` for a `compress` or `extract` job on `POST /file`. For compression use 7z or ZIP with `encryption` set to `aes256`. The job waits on the PC, within the existing job deadline. Check the source and destination before entering a value. Dismissing the prompt cancels the job. A locked desktop or conflicting dialog can cause a job error (`locked` or `busy`). The password is used for that job only. It is omitted from responses, receipts and logs, but can be visible in the 7-Zip process arguments.
 
+The whole password dialog uses [Windows capture exclusion](https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-setwindowdisplayaffinity). On Windows 10 version 2004 and later, screenshots and post-input images show the area behind the dialog. Older systems may show an empty window. WinCon also excludes the dialog from `/ui` candidates and results. If Windows cannot apply protection, the dialog stays closed and only that job fails with `not_supported`. This does not cover every capture method or external cameras.
+
 ## Local tool check
 
 Run `WinCon.exe --tools` locally to check the installation files without starting a server. This does not test connectivity or sign-in. Missing Tailscale links to the [official download page](https://tailscale.com/download/windows). When 7-Zip is absent on Windows x64, confirm locally to download 26.06 from the [official source](https://www.7-zip.org/download.html) to `Data/Downloads`. WinCon checks the [published SHA-256](https://github.com/microsoft/winget-pkgs/blob/master/manifests/7/7zip/7zip/26.06/7zip.7zip.installer.yaml) and preserves existing files. No installer is bundled, launched or updated. Check `seven_zip_path` and the official page for an incomplete or outdated installation. See the [7-Zip license](https://www.7-zip.org/license.txt).
@@ -36,7 +38,7 @@ Set `display_language` in `Config/WinCon.V2.json` to `Japanese`, `English`, or t
 
 ## Development checks
 
-Run [Test-V21.ps1](Tests/V2.1/Test-V21.ps1) with PowerShell 7.5 or later to build the validation host and check it without a listener or visible notifications. Add `-CheckDialog` to open and cancel a sample archive prompt without entering a password, or `-ShowNotices` to display one Windows notification and one centered popup.
+Run [Test-V21.ps1](Tests/V2.1/Test-V21.ps1) with PowerShell 7.5 or later to build the validation host and check it without a listener or visible notifications. On an unlocked desktop, `-CheckDialog` briefly opens a sample prompt. It captures a small part of the field in memory, checks that only the test background appears, verifies `/ui` exclusion and cancels without entering a password. Use `-ShowNotices` to display one Windows notification and one centered popup.
 
 > [!NOTE]
 > With PowerShell 7.4 or later, `Build-WinCon.ps1` builds a validation host in `Bin-V2/Bin` for port 18767. Settings, logs, data and temporary files live under `Bin-V2`. Measurements and build intermediates live under `Work-V2`. [Test-ReleaseLayout.ps1](Tests/V2/Test-ReleaseLayout.ps1) checks the standalone package without stage flags or synthetic screen fixtures.
